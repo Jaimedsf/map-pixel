@@ -4,10 +4,17 @@ import { buildStyle, textures } from '../src/map/style'
 import { THEMES } from '../src/themes'
 import { cells } from '../src/art/textures'
 import { PALETTE, PIXEL_ICONS, PIXEL_POINTER, SHIP_POINTER } from '../src/art/pixelIcons'
+import { PIXEL_GRIDS, pointersOf } from '../src/art/pointers'
 import { limitAt, parseLimits } from '../src/services/api'
 
 describe.each(THEMES)('mundo $name', (t) => {
   it('gera um estilo válido', () => expect(validateStyleMin(buildStyle(t) as any)).toEqual([]))
+  it('oferece personagens próprios', () => {
+    const all = pointersOf(t)
+    expect(all.length).toBeGreaterThanOrEqual(4)
+    expect(new Set(all.map((o) => o.id)).size).toBe(all.length)
+    for (const o of all) expect(o.svg).toMatch(/^<svg/)
+  })
   it('declara toda textura que usa', () => {
     const used = JSON.stringify(buildStyle(t)).match(new RegExp(`${t.id}/(land|grass|wood|sand|water|building\\d)`, 'g')) ?? []
     expect(new Set(used)).toEqual(new Set(Object.keys(textures(t))))
@@ -16,7 +23,7 @@ describe.each(THEMES)('mundo $name', (t) => {
 })
 
 it('ícones de pixel são 12x12 e só usam cores da paleta', () => {
-  for (const g of [...Object.values(PIXEL_ICONS), PIXEL_POINTER, SHIP_POINTER]) {
+  for (const g of [...Object.values(PIXEL_ICONS), PIXEL_POINTER, SHIP_POINTER, ...PIXEL_GRIDS]) {
     expect(g).toHaveLength(12)
     for (const row of g) { expect(row).toHaveLength(12); for (const c of row) if (c !== '.') expect(PALETTE).toHaveProperty(c) }
   }

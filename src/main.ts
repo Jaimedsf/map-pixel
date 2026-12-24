@@ -2,15 +2,17 @@ import './style.css'
 import { badgeSvg } from './art/badges'
 import { pixelSvg, PIXEL_ICONS, type IconKey } from './art/pixelIcons'
 import { iconFor } from './art/poi'
+import { pointersOf } from './art/pointers'
 import { UI, turnIcon } from './app/icons'
 import { MapView } from './app/mapview'
 import { copilotFace, worldPreview } from './app/previews'
 import { Announcer, COPILOTS } from './nav/copilots'
 import { formatClock, formatDistance, formatDuration } from './nav/format'
-import type { LngLat } from './nav/geo'
+import { distance, type LngLat } from './nav/geo'
 import { Tracker, type Fix } from './nav/progress'
 import type { Route } from './nav/route'
 import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit } from './services/api'
+import { entries, loadNearby, suggest } from './services/nearby'
 import { canDictate, dictate, hush, keepAwake, simulate, speak, watchCompass, watchLocation } from './services/device'
 import { THEMES, themeById } from './themes'
 
@@ -72,6 +74,18 @@ const on = (sel: string, fn: (e: Event) => void) => $(sel).addEventListener('cli
 
 let results: Place[] = []
 let query: AbortController | undefined
+let typing = false
+
+const here = (): LngLat => me?.at ?? view.center
+const rows = (list: Place[]) => list.map((p, i) =>
+  `<button class="row" data-i="${i}"><span class="ico">${icon(iconFor(p.cls))}</span><span><b>${esc(p.name)}</b>${p.detail ? `<small>${esc(p.detail)}</small>` : ''}</span><span class="km">${formatDistance(distance(here(), p.at))}</span></button>`).join('')
+function pickable() {
+  document.querySelectorAll<HTMLElement>('#results [data-i]').forEach((r) => r.addEventListener('click', () => {
+    const p = results[+r.dataset.i!]
+    ;(document.activeElement as HTMLElement)?.blur()
+    pick(p, true)
+  }))
+}
 
 function home() {
   place = null; route = null; request++
@@ -89,12 +103,19 @@ function home() {
   // O teclado cobre a parte de baixo da tela: a busca sobe enquanto está em uso.
   q.addEventListener('focus', () => document.body.classList.add('searching'))
   q.addEventListener('blur', () => setTimeout(() => { if (!q.value) document.body.classList.remove('searching') }, 200))
-  const go = () => { q.blur(); void runSearch(q.value) }
-  q.addEventListener('input', () => {
-    query?.abort()
+  const go = () => { typing = false; q.blur(); void runSearch(q.value) }
+  const hint = () => {
     const text = q.value.trim()
-    $('#results').innerHTML = text.length < 2 ? '' : `<button class="row" id="b-find"><span class="ico">${UI.search}</span><span><b>Buscar “${esc(text)}”</b></span></button>`
-    if (text.length > 1) on('#b-find', go)
+    if (text.length < 2) { $('#results').innerHTML = ''; return }
+    results = suggest(entries(), text, here())
+    $('#results').innerHTML = rows(results) + `<button class="row find" id="b-find"><span class="ico">${UI.search}</span><span><b>Buscar “${esc(text)}”</b><small>em todo o mapa</small></span></button>`
+    pickable()
+    on('#b-find', go)
+  }
+  q.addEventListener('input', () => { query?.abort(); typing = true; hint() })
+  q.addEventListener('focus', () => {
+    // As sugestões vêm dos dados do mapa em volta; cada anel que chega completa a lista.
+    void loadNearby(here(), () => { if (typing && q.isConnected) hint() }).catch(() => {})
   })
   $('#find').addEventListener('submit', (e) => { e.preventDefault(); go() })
   on('#b-set', settings)
@@ -113,13 +134,13 @@ async function runSearch(text: string) {
   const mine = (query = new AbortController())
   box.innerHTML = '<p class="note">Procurando…</p>'
   try {
-    const found = await search(q, me?.at ?? view.center, mine.signal)
+    const found = await search(q, here(), mine.signal)
     if (mine.signal.aborted) return
     results = found
     box.innerHTML = found.length
-      ? found.map((p, i) => `<button class="row" data-i="${i}"><span class="ico">${icon(iconFor(p.cls))}</span><span><b>${esc(p.name)}</b><small>${esc(p.detail)}</small></span></button>`).join('')
+      ? rows(found)
       : `<p class="note">Não achei “${esc(q)}”. Tente o nome completo, o bairro ou o CEP. Você também pode segurar o dedo no ponto do mapa.</p>`
-    box.querySelectorAll<HTMLElement>('.row').forEach((r) => r.addEventListener('click', () => { (document.activeElement as HTMLElement)?.blur(); choose(results[+r.dataset.i!]) }))
+    pickable()
   } catch (e) {
     if (!mine.signal.aborted) box.innerHTML = `<p class="note">A busca não respondeu. Tente de novo em instantes.<br>Motivo: ${esc(reason(e))}</p>`
   }
@@ -288,14 +309,41 @@ function setWorld(id: string) {
   store.set('theme', theme.id)
   applyTheme()
   void view.setTheme(theme)
+  view.setPointer(pointer())
+}
+
+const pointerKey = () => `pointer:${theme.id}`
+const pointer = () => { const all = pointersOf(theme); return all.find((o) => o.id === store.get(pointerKey())) ?? all[0] }
+
+/** Troca o personagem do mundo atual. Durante a viagem, cada toque passa para o próximo. */
+function characters() {
+  const all = pointersOf(theme)
+  if (nav) {
+    const next = all[(all.findIndex((o) => o.id === pointer().id) + 1) % all.length]
+    store.set(pointerKey(), next.id)
+    view.setPointer(next)
+    toast(next.name)
+    return
+  }
+  if (place) return
+  panel('characters', `<header><div><h2>Quem é você no mapa?</h2><p>Personagens do mundo ${esc(theme.name)}</p></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>
+    <div class="worlds chars">${all.map((o) => `<button data-p="${o.id}" aria-pressed="${o.id === pointer().id}"><span class="char">${o.svg}</span><b>${o.name}</b></button>`).join('')}</div>`)
+  on('#b-x', back)
+  sheet.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.addEventListener('click', () => {
+    store.set(pointerKey(), b.dataset.p!)
+    view.setPointer(pointer())
+    sheet.querySelectorAll('[data-p]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+  }))
 }
 
 function settings() {
   panel('settings', `<header><div><h2>Seu copiloto</h2></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>
     <div class="pilots">${COPILOTS.map((c) => `<button data-c="${c.id}" aria-pressed="${c === copilot}">${copilotFace(c.id)}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`).join('')}</div>
+    <button class="alt" id="b-char">Trocar personagem do mapa</button>
     <label class="switch"><span>Falar instruções</span><input id="s-voice" type="checkbox" ${voice ? 'checked' : ''}></label>
     <p class="note">Mapa © OpenStreetMap, OpenMapTiles e OpenFreeMap. Busca por Nominatim. Rotas por Valhalla (FOSSGIS). Para buscar ou traçar rotas, os pontos escolhidos e sua posição são enviados a esses serviços.<br>Versão ${__VERSION__}</p>`)
   on('#b-x', back)
+  on('#b-char', characters)
   $<HTMLInputElement>('#s-voice').addEventListener('change', (e) => { voice = (e.target as HTMLInputElement).checked; store.set('voice', voice ? 'on' : 'off'); if (!voice) hush() })
   sheet.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => b.addEventListener('click', () => {
     copilot = COPILOTS.find((c) => c.id === b.dataset.c)!
@@ -330,13 +378,16 @@ on('#b-locate', () => {
   else if (me) view.follow('follow')
   else locate(true)
 })
-view.onPick = (p, known) => {
+/** Escolhe um lugar; o endereço que faltar é buscado em seguida. */
+function pick(p: Place, known: boolean) {
   if (nav) return
   choose(known ? p : { ...p, name: 'Ponto no mapa' })
   if (known) return
   const id = request
   void placeAt(p.at).then((full) => { if (id === request && sheet.dataset.kind === 'place') { place = full; placeCard() } })
 }
+view.onPick = pick
+view.onMe = characters
 view.map.on('moveend', () => {
   if (nav) return
   clearTimeout(cooldown)
@@ -358,5 +409,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   })
 }
 
+// O painel de busca cabe no espaço que sobra acima do teclado.
+const fit = () => document.documentElement.style.setProperty('--vv', `${window.visualViewport?.height ?? innerHeight}px`)
+window.visualViewport?.addEventListener('resize', fit)
+fit()
+
+view.setPointer(pointer())
 home()
 locate(false)

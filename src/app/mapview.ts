@@ -5,7 +5,7 @@ import { drawBadge } from '../art/badges'
 import { drawPixelIcon, pixelSvg, PIXEL_ICONS, type IconKey } from '../art/pixelIcons'
 import { drawTexture } from '../art/textures'
 import { buildStyle, POI_LAYERS, textures } from '../map/style'
-import { pointerSvg } from '../map/pointer'
+import type { PointerOption } from '../art/pointers'
 import { distance, lerp, turn, type LngLat } from '../nav/geo'
 import type { Place } from '../services/api'
 import type { Theme } from '../themes'
@@ -19,6 +19,8 @@ export class MapView {
   mode: Mode = 'free'
   onPick: (p: Place, known: boolean) => void = () => {}
   onUnfollow: () => void = () => {}
+  onMe: () => void = () => {}
+  private upright = false
   private me: Marker
   private flag: Marker
   private line: LngLat[] = []
@@ -33,6 +35,10 @@ export class MapView {
     this.map.on('style.load', () => this.dress())
     const div = (cls: string) => Object.assign(document.createElement('div'), { className: cls })
     this.me = new Marker({ element: div('pointer'), rotationAlignment: 'map', pitchAlignment: 'map' })
+    const mine = this.me.getElement()
+    mine.setAttribute('role', 'button')
+    mine.setAttribute('aria-label', 'Trocar seu personagem')
+    mine.addEventListener('click', (e) => { e.stopPropagation(); this.onMe() })
     this.flag = new Marker({ element: div('flag'), anchor: 'bottom' })
     this.flag.getElement().innerHTML = pixelSvg(PIXEL_ICONS.pin)
     void this.setTheme(theme)
@@ -63,7 +69,14 @@ export class MapView {
     await document.fonts.load(`16px "${t.font.map}"`, 'Aãç').catch(() => {})
     if (this.theme !== t) return
     this.map.setStyle(buildStyle(t), { diff: false })
-    this.me.getElement().innerHTML = pointerSvg(t)
+  }
+
+  /** Personagens de frente ficam em pé, sem girar com a rua. */
+  setPointer(o: PointerOption) {
+    this.upright = !!o.upright
+    this.me.getElement().innerHTML = o.svg
+    const side = o.upright ? 'viewport' : 'map'
+    this.me.setRotationAlignment(side).setPitchAlignment(side).setRotation(o.upright ? 0 : this.shown?.heading ?? 0)
   }
 
   private dress() {
@@ -131,7 +144,7 @@ export class MapView {
       const d = turn(this.shown.heading, this.target.heading)
       if (distance(this.shown.at, this.target.at) > 0.05 || Math.abs(d) > 0.2) {
         this.shown = { at: lerp(this.shown.at, this.target.at, k), heading: (this.shown.heading + d * k + 360) % 360 }
-        this.me.setLngLat(this.shown.at).setRotation(this.shown.heading)
+        this.me.setLngLat(this.shown.at).setRotation(this.upright ? 0 : this.shown.heading)
         if (this.mode !== 'free' && !this.map.isZooming())
           this.map.jumpTo(this.mode === 'nav' ? { center: this.shown.at, bearing: this.shown.heading } : { center: this.shown.at })
       }

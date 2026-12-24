@@ -21,7 +21,7 @@ export interface Theme {
   route: { line: string; casing: string; dotted?: boolean }
   icons: 'pixel' | Badge
   iconOutline: string
-  pointer: { shape: 'block' | 'ship' | 'arrow'; fill: string; stroke: string }
+  pointer: { fill: string; stroke: string }
   ui: { bg: string; fg: string; muted: string; accent: string; onAccent: string; line: string; radius: string }
   overlay?: 'scan'
 }
@@ -49,7 +49,7 @@ export const THEMES: Theme[] = [
     label: { text: '#ffffff', halo: '#26222e', place: '#ffffff', water: '#dfe6ff' },
     route: { line: '#3f8cff', casing: '#173f94' },
     icons: 'pixel', iconOutline: '#241f2b',
-    pointer: { shape: 'block', fill: '#fff', stroke: '#000' },
+    pointer: { fill: '#fff', stroke: '#000' },
     ui: { bg: '#262a25', fg: '#f4f5ee', muted: '#a9b0a2', accent: '#8bd450', onAccent: '#16210d', line: '#6d7567', radius: '0px' },
   },
   {
@@ -63,7 +63,7 @@ export const THEMES: Theme[] = [
     route: { line: '#e23d28', casing: '#1d2530' },
     icons: { shape: 'square', fg: '#ffffff', ring: '#2b3440', fallback: '#5b7db1', bg: { food: '#ef8a3a', cafe: '#b0713f', bar: '#c4568f', bed: '#8a6fd1', bag: '#dba12e', cart: '#dba12e', tree: '#4f9a5b', hospital: '#dc4a45', pharmacy: '#2f9c86', theatre: '#c764b4', ball: '#3f9d63', pin: '#e23d28' } },
     iconOutline: '#2b3440',
-    pointer: { shape: 'arrow', fill: '#e23d28', stroke: '#1d2530' },
+    pointer: { fill: '#e23d28', stroke: '#1d2530' },
     ui: { bg: '#fdf6e3', fg: '#1d2530', muted: '#6a6f76', accent: '#c93420', onAccent: '#ffffff', line: '#1d2530', radius: '10px' },
   },
   {
@@ -76,7 +76,7 @@ export const THEMES: Theme[] = [
     label: { text: '#5cf277', halo: '#07140a', place: '#a6ffb5', water: '#3cb852' },
     route: { line: '#d6ff6b', casing: '#07140a' },
     icons: badge('bare', '', '#5cf277', ''), iconOutline: '#07140a',
-    pointer: { shape: 'arrow', fill: '#d6ff6b', stroke: '#07140a' },
+    pointer: { fill: '#d6ff6b', stroke: '#07140a' },
     ui: { bg: '#07140a', fg: '#7dff94', muted: '#46a859', accent: '#5cf277', onAccent: '#07140a', line: '#2f9440', radius: '2px' },
     overlay: 'scan',
   },
@@ -89,7 +89,7 @@ export const THEMES: Theme[] = [
     label: { text: '#ffffff', halo: '#160726', place: '#ffffff', water: '#9a7bd6' },
     route: { line: '#ff3fb4', casing: '#5c0d43' },
     icons: badge('diamond', '#160726', '#ffe14a', '#ffe14a'), iconOutline: '#160726',
-    pointer: { shape: 'arrow', fill: '#ffe14a', stroke: '#160726' },
+    pointer: { fill: '#ffe14a', stroke: '#160726' },
     ui: { bg: '#180829', fg: '#ffffff', muted: '#b39fd0', accent: '#ffe14a', onAccent: '#180829', line: '#6d3fa8', radius: '14px' },
   },
   {
@@ -102,7 +102,7 @@ export const THEMES: Theme[] = [
     label: { text: '#ffffff', halo: '#070922', place: '#7de8ff', water: '#ffffff' },
     route: { line: '#ffe76b', casing: '#ffe76b', dotted: true },
     icons: 'pixel', iconOutline: '#05061a',
-    pointer: { shape: 'ship', fill: '#fff', stroke: '#05061a' },
+    pointer: { fill: '#fff', stroke: '#05061a' },
     ui: { bg: '#0d1130', fg: '#ffffff', muted: '#98a5e6', accent: '#6fe9ff', onAccent: '#07102e', line: '#4a68ff', radius: '4px' },
   },
   {
@@ -114,7 +114,7 @@ export const THEMES: Theme[] = [
     label: { text: '#ffffff', halo: '#1a0612', place: '#8ff6f7', water: '#66e3e8' },
     route: { line: '#fff04a', casing: '#1a0612' },
     icons: badge('circle', '#1a0612', '#8ff6f7', '#8ff6f7'), iconOutline: '#1a0612',
-    pointer: { shape: 'arrow', fill: '#8ff6f7', stroke: '#1a0612' },
+    pointer: { fill: '#8ff6f7', stroke: '#1a0612' },
     ui: { bg: '#1a0612', fg: '#eafeff', muted: '#d58ba2', accent: '#66e3e8', onAccent: '#14040d', line: '#c4254f', radius: '3px' },
   },
 ]

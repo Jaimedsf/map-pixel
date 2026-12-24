@@ -49,9 +49,12 @@ const flows = {
     const page = await open('viagem')
     await settle(page)
     await page.click('#q'); await page.keyboard.type('padaria')
+    await page.locator('.row[data-i] .km').first().waitFor()
+    assert.match(await page.locator('.km').first().innerText(), /\d (m|km)$/)
     // O teclado do iPhone cobre cerca de 45% da tela: o botão Buscar tem de ficar acima disso.
+    await page.evaluate(() => document.documentElement.style.setProperty('--vv', '360px'))
     const area = await page.locator('#b-find').boundingBox()
-    assert.ok(area.y + area.height < page.viewportSize().height * 0.5, `Buscar fica sob o teclado: ${area.y}`)
+    assert.ok(area.y + area.height <= 361, `Buscar fica sob o teclado: ${area.y}`)
     await shot(page, 'busca-digitando')
     await page.press('#q', 'Enter')
     await page.locator('.row[data-i]').first().waitFor()
@@ -86,6 +89,30 @@ const flows = {
     await page.click('[data-w=quadrinhos]'); await page.click('#b-x')
     assert.equal(await page.evaluate(() => localStorage.getItem('mp:theme')), 'quadrinhos')
     await page.click('#b-set'); await page.click('[data-c=capitao]'); await shot(page, 'copilotos')
+  },
+  async personagem() {
+    const page = await open('personagem', { world: 'pixel' })
+    await settle(page)
+    await page.locator('.pointer').click()
+    const before = await page.locator('.pointer').innerHTML()
+    await page.click('[data-p=gato]')
+    assert.notEqual(await page.locator('.pointer').innerHTML(), before)
+    await page.waitForTimeout(300); await shot(page, 'personagens')
+    await page.reload(); await settle(page)
+    assert.equal(await page.evaluate(() => localStorage.getItem('mp:pointer:pixel')), 'gato')
+    await page.click('#b-worlds'); await page.click('[data-w=velocidade]'); await page.click('#b-x')
+    await page.waitForTimeout(2500); await page.locator('.pointer').click()
+    assert.equal(await page.locator('[data-p=racer]').count(), 1)
+    await page.click('[data-p=racer]'); await shot(page, 'personagens-velocidade')
+  },
+  async sugestoes() {
+    const page = await open('sugestoes')
+    await settle(page)
+    await page.click('#q'); await page.keyboard.type('barao de stud')
+    await page.locator('.row[data-i]', { hasText: 'Studart' }).first().waitFor()
+    await shot(page, 'sugestoes')
+    await page.locator('.row[data-i]').first().click()
+    await page.click('#b-route'); await page.locator('#b-go').waitFor()
   },
   async semGps() {
     const page = await open('semGps', { gps: false })

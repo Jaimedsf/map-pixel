@@ -34,7 +34,10 @@ h2 { font-size: 1.3em; line-height: 1.1; overflow-wrap: anywhere }
 #ui svg { width: 24px; height: 24px; display: block }
 .row { display: flex; gap: 12px; align-items: center; width: 100%; padding: 9px 8px; text-align: left; border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent) }
 .row small, .worlds small, .pilots small { display: block }
-.row > span:last-child { min-width: 0 }
+.row > span:nth-child(2) { min-width: 0; flex: 1 }
+.km { flex: none; color: var(--accent); white-space: nowrap }
+.row.find { position: sticky; bottom: 0; background: var(--bg) }
+#find { position: sticky; top: -8px; background: var(--bg); z-index: 1 }
 .row b { display: block; overflow-wrap: anywhere }
 #ui .ico svg { width: 30px; height: 30px }
 #ui .ico.big svg { width: 40px; height: 40px }
@@ -55,7 +58,7 @@ h2 { font-size: 1.3em; line-height: 1.1; overflow-wrap: anywhere }
 .stats > div { flex: 1; white-space: nowrap }
 .stats b { display: block; font-size: 1.3em }
 
-body.searching #sheet { bottom: auto; top: var(--top); max-height: calc(100dvh - var(--top) - var(--bottom)) }
+body.searching #sheet { bottom: auto; top: var(--top); max-height: calc(var(--vv, 100dvh) - var(--top) - 12px); padding-bottom: 0 }
 body.searching #tools { display: none }
 
 #tools { right: var(--gap); bottom: calc(var(--bottom) + 84px); display: grid }
@@ -71,6 +74,9 @@ body.nav #toast { top: calc(var(--top) + 96px) }
 .worlds [aria-pressed=true] img { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent) }
 .worlds b { display: block; line-height: 1.05 }
 .worlds small { line-height: 1.1; margin-top: 2px }
+.char { display: grid; place-items: center; width: 78px; height: 78px; margin: 0 auto 6px; border: 3px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--fg) 12%, transparent) }
+#ui .char svg { width: 54px; height: 54px }
+.chars [aria-pressed=true] .char { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent) }
 .pilots { display: grid; gap: 6px }
 .pilots button { display: flex; gap: 14px; align-items: center; padding: 8px; text-align: left; border: 2px solid transparent; border-radius: var(--radius) }
 .pilots [aria-pressed=true] { border-color: var(--accent) }
@@ -97,7 +103,8 @@ body.nav #toast { top: calc(var(--top) + 96px) }
 #kmh.over { background: #d3222a; border-color: #fff; color: #fff }
 #kmh.over small { color: #fff }
 
-.pointer { width: 46px; height: 46px; pointer-events: none }
+.pointer { width: 46px; height: 46px; cursor: pointer }
+body:not([data-panel=home], [data-panel=nav], [data-panel=characters]) .pointer { pointer-events: none }
 [data-world=arcade] .pointer { width: 54px; height: 54px }
 .flag { width: 42px; height: 42px; pointer-events: none }
 .pointer svg, .flag svg { width: 100%; height: 100%; display: block; overflow: visible }
