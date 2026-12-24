@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { json, parsePlace, rank } from '../src/services/api'
+import { coreName, expand, json, parsePlace, rank, withoutNumber } from '../src/services/api'
 
 const reply = (status: number) => new Response('{"a":1}', { status })
 afterEach(() => vi.unstubAllGlobals())
@@ -42,4 +42,16 @@ it('mantém cidade famosa e resultado distante quando não há nada perto', () =
 })
 it('junta o mesmo lugar repetido', () => {
   expect(rank([f('Iguatemi', -38.4889, -3.7553), f('Iguatemi', -38.4899, -3.7551, 0, 'x'), f('Iguatemi', -38.6, -3.8, 0, 'y')], [], box)).toHaveLength(2)
+})
+
+it('entende abreviações e sabe tirar o número', () => {
+  expect(expand('r. barao de studart 505')).toBe('Rua barao de studart 505')
+  expect(expand('pça do ferreira')).toBe('Praça do ferreira')
+  expect(expand('riomar')).toBe('riomar')
+  expect(expand('praia do futuro')).toBe('praia do futuro')
+  expect(withoutNumber('Rua Barão de Studart, 505, Aldeota')).toBe('Rua Barão de Studart, Aldeota')
+  expect(withoutNumber('Avenida Beira Mar 3000')).toBe('Avenida Beira Mar')
+  expect(coreName('Rua Barão de Studart 505')).toBe('Barão de Studart')
+  expect(coreName('Ruanda')).toBe('Ruanda')
+  expect(withoutNumber('60165-121')).toBe('60165-121')
 })

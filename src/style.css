@@ -55,6 +55,9 @@ h2 { font-size: 1.3em; line-height: 1.1; overflow-wrap: anywhere }
 .stats > div { flex: 1; white-space: nowrap }
 .stats b { display: block; font-size: 1.3em }
 
+body.searching #sheet { bottom: auto; top: var(--top); max-height: calc(100dvh - var(--top) - var(--bottom)) }
+body.searching #tools { display: none }
+
 #tools { right: var(--gap); bottom: calc(var(--bottom) + 84px); display: grid }
 #tools button { width: 48px; height: 48px; display: grid; place-items: center }
 body[data-panel]:not([data-panel=home], [data-panel=nav]) #tools { bottom: auto; top: calc(var(--top) + 4px) }

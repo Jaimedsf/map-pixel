@@ -1,7 +1,10 @@
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const version = (process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7)
+
 export default defineConfig({
+  define: { __VERSION__: JSON.stringify(version) },
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
   worker: { format: 'es' },
   plugins: [VitePWA({

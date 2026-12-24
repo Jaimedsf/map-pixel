@@ -10,7 +10,7 @@ import { formatClock, formatDistance, formatDuration } from './nav/format'
 import type { LngLat } from './nav/geo'
 import { Tracker, type Fix } from './nav/progress'
 import type { Route } from './nav/route'
-import { getLimits, getRoute, limitAt, placeAt, search, type Place, type SpeedLimit } from './services/api'
+import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit } from './services/api'
 import { canDictate, dictate, hush, keepAwake, simulate, speak, watchCompass, watchLocation } from './services/device'
 import { THEMES, themeById } from './themes'
 
@@ -64,6 +64,7 @@ function toast(msg: string) {
 const sheet = $('#sheet')
 function panel(kind: string, html: string) {
   sheet.dataset.kind = kind
+  document.body.classList.remove('searching')
   sheet.innerHTML = html
   document.body.dataset.panel = kind
 }
@@ -85,6 +86,9 @@ function home() {
     </form>
     <div id="results"></div>`)
   const q = $<HTMLInputElement>('#q')
+  // O teclado cobre a parte de baixo da tela: a busca sobe enquanto está em uso.
+  q.addEventListener('focus', () => document.body.classList.add('searching'))
+  q.addEventListener('blur', () => setTimeout(() => { if (!q.value) document.body.classList.remove('searching') }, 200))
   const go = () => { q.blur(); void runSearch(q.value) }
   q.addEventListener('input', () => {
     query?.abort()
@@ -114,10 +118,10 @@ async function runSearch(text: string) {
     results = found
     box.innerHTML = found.length
       ? found.map((p, i) => `<button class="row" data-i="${i}"><span class="ico">${icon(iconFor(p.cls))}</span><span><b>${esc(p.name)}</b><small>${esc(p.detail)}</small></span></button>`).join('')
-      : '<p class="note">Nada encontrado. Tente incluir a cidade.</p>'
+      : `<p class="note">Não achei “${esc(q)}”. Tente o nome completo, o bairro ou o CEP. Você também pode segurar o dedo no ponto do mapa.</p>`
     box.querySelectorAll<HTMLElement>('.row').forEach((r) => r.addEventListener('click', () => { (document.activeElement as HTMLElement)?.blur(); choose(results[+r.dataset.i!]) }))
-  } catch {
-    if (!mine.signal.aborted) box.innerHTML = '<p class="note">A busca não respondeu. Verifique a internet e tente de novo.</p>'
+  } catch (e) {
+    if (!mine.signal.aborted) box.innerHTML = `<p class="note">A busca não respondeu. Tente de novo em instantes.<br>Motivo: ${esc(reason(e))}</p>`
   }
 }
 
@@ -161,10 +165,10 @@ async function plan() {
     if (gps) on('#b-go', () => navigate(false))
     on('#b-sim', () => navigate(true))
     view.fit(r.coords, sheet.offsetHeight + 60)
-  } catch {
+  } catch (e) {
     if (id !== request) return
     placeCard()
-    toast('Não consegui traçar a rota. Tente de novo em instantes.')
+    toast(`Não consegui traçar a rota. Motivo: ${reason(e)}`)
   }
 }
 
@@ -290,7 +294,7 @@ function settings() {
   panel('settings', `<header><div><h2>Seu copiloto</h2></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>
     <div class="pilots">${COPILOTS.map((c) => `<button data-c="${c.id}" aria-pressed="${c === copilot}">${copilotFace(c.id)}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`).join('')}</div>
     <label class="switch"><span>Falar instruções</span><input id="s-voice" type="checkbox" ${voice ? 'checked' : ''}></label>
-    <p class="note">Mapa © OpenStreetMap, OpenMapTiles e OpenFreeMap. Busca por Nominatim. Rotas por Valhalla (FOSSGIS). Para buscar ou traçar rotas, os pontos escolhidos e sua posição são enviados a esses serviços.</p>`)
+    <p class="note">Mapa © OpenStreetMap, OpenMapTiles e OpenFreeMap. Busca por Nominatim. Rotas por Valhalla (FOSSGIS). Para buscar ou traçar rotas, os pontos escolhidos e sua posição são enviados a esses serviços.<br>Versão ${__VERSION__}</p>`)
   on('#b-x', back)
   $<HTMLInputElement>('#s-voice').addEventListener('change', (e) => { voice = (e.target as HTMLInputElement).checked; store.set('voice', voice ? 'on' : 'off'); if (!voice) hush() })
   sheet.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => b.addEventListener('click', () => {
@@ -338,6 +342,21 @@ view.map.on('moveend', () => {
   clearTimeout(cooldown)
   cooldown = window.setTimeout(() => store.set('view', JSON.stringify({ at: view.center, zoom: view.map.getZoom() })), 500)
 })
+
+// ---------- atualização do app ----------
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker
+  const updating = !!sw.controller
+  // Uma versão nova assume sozinha, mas nunca no meio de uma viagem ou de uma busca.
+  let pending = false
+  const swap = () => { if (pending && !nav && sheet.dataset.kind === 'home' && !document.body.classList.contains('searching')) location.reload() }
+  sw.addEventListener('controllerchange', () => { if (updating) { pending = true; swap() } })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    swap()
+    void sw.getRegistration().then((r) => r?.update()).catch(() => {})
+  })
+}
 
 home()
 locate(false)
