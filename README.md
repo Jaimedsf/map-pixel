@@ -56,10 +56,11 @@ Se estiver dirigindo, configure tudo antes de sair e siga sempre a sinalização
 
 ### Viagem, radares e mapa salvo
 
+<img src="docs/fotos/beberibe.webp" width="200" alt="Viagem de Fortaleza a Beberibe com 33 radares">
 <img src="docs/fotos/caminho-salvo.webp" width="200" alt="Rota com o mapa do caminho salvo">
 <img src="docs/fotos/radar.webp" width="200" alt="Aviso de radar durante a simulação">
 
-O radar destas fotos é um exemplo de teste, não um equipamento real.
+O radar das duas últimas fotos é um exemplo de teste, não um equipamento real.
 
 ### Busca, destinos e copilotos
 

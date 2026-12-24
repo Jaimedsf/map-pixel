@@ -147,7 +147,7 @@ const flows = {
     })
     await page.reload(); await settle(page)
     let shape
-    page.on('response', async (r) => { if (r.url().endsWith('/route')) shape = decode((await r.json()).trip.legs[0].shape) })
+    page.on('response', async (r) => { if (r.url().endsWith('/route')) { const j = await r.json().catch(() => null); if (j) shape = decode(j.trip.legs[0].shape) } })
     await page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
     await page.click('#b-route'); await page.click('#b-go')
     assert.equal(await page.locator('.rates').count(), 0, 'botões de velocidade fora da simulação')
@@ -175,7 +175,7 @@ const flows = {
     const page = await open('offline', { quiet: true })
     await settle(page)
     let shape
-    page.on('response', async (r) => { if (r.url().endsWith('/route') && r.ok()) shape = decode((await r.json()).trip.legs[0].shape) })
+    page.on('response', async (r) => { if (r.url().endsWith('/route') && r.ok()) { const j = await r.json().catch(() => null); if (j) shape = decode(j.trip.legs[0].shape) } })
     const drop = () => page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
     await drop(); await page.click('#b-route'); await page.locator('#b-go').waitFor()
     const spot = shape[Math.floor(shape.length / 3)]
@@ -200,6 +200,21 @@ const flows = {
     await page.context().setOffline(false)
     await page.reload(); await page.getByText('Continuar a viagem?').waitFor()
     await page.click('#b-resume'); await page.locator('#b-go').waitFor()
+  },
+  async beberibe() {
+    const page = await open('beberibe', { quiet: true })
+    await settle(page)
+    await page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.1306, -4.1797] }, point: { x: 1, y: 1 } }))
+    await page.click('#b-route')
+    await page.getByText('Mapa do caminho salvo.').waitFor({ timeout: 60000 })
+    const found = parseInt(/(\d+) radares/.exec(await page.innerText('#t-radar'))?.[1])
+    assert.ok(found > 10, `radares: ${found}`)
+    console.log('     ', await page.innerText('#trip'))
+    await shot(page, 'beberibe')
+    // Chegando lá sem internet, a cidade aparece.
+    await page.context().setOffline(true)
+    await page.evaluate(() => window.__map.jumpTo({ center: [-38.1306, -4.1797], zoom: 16 })); await settle(page)
+    assert.ok(await page.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['road-minor', 'road-major'] }).length) > 5)
   },
   async reabrirSemRede() {
     const page = await open('reabrirSemRede', { quiet: true, sw: true })
