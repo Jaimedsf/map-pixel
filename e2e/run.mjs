@@ -120,6 +120,23 @@ const flows = {
     await shot(page, 'endereco')
     await page.click('#b-route'); await page.locator('#b-go').waitFor()
   },
+  async velocidade() {
+    const page = await open('velocidade')
+    await settle(page)
+    await page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
+    await page.click('#b-route'); await page.click('#b-sim')
+    assert.deepEqual(await page.locator('.rates button').allInnerTexts(), ['1x', '2x', '4x', '6x', '10x'])
+    await page.waitForTimeout(3000); await shot(page, 'velocidade-1x')
+    const sheet = await page.locator('#sheet').boundingBox(), kmh = await page.locator('#kmh').boundingBox(), last = await page.locator('[data-r="10"]').boundingBox()
+    assert.ok(kmh.y + kmh.height <= sheet.y, 'velocímetro coberto pelo painel')
+    assert.ok(last.x + last.width <= sheet.x + sheet.width, 'botão 10x passa da borda')
+    assert.ok((await page.locator('.stats').boundingBox()).width > 120, 'chegada, tempo e distância sumiram')
+    await page.click('[data-r="10"]')
+    assert.equal(await page.getAttribute('[data-r="10"]', 'aria-pressed'), 'true')
+    await page.waitForTimeout(5000); await shot(page, 'velocidade-10x')
+    assert.ok(parseInt(await page.innerText('#kmh')) <= 60)
+    await page.getByText('Fase concluída!').waitFor({ timeout: 50000 })
+  },
   async semGps() {
     const page = await open('semGps', { gps: false })
     await settle(page)

@@ -13,7 +13,7 @@ import { Tracker, type Fix } from './nav/progress'
 import type { Route } from './nav/route'
 import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit, findHouse } from './services/api'
 import { book, entries, loadNearby, suggest } from './services/nearby'
-import { canDictate, dictate, hush, keepAwake, simulate, speak, watchCompass, watchLocation } from './services/device'
+import { canDictate, dictate, hush, keepAwake, RATES, simulate, speak, watchCompass, watchLocation } from './services/device'
 import { THEMES, themeById } from './themes'
 
 const store = {
@@ -197,7 +197,7 @@ async function plan() {
 }
 
 // ---------- navegação ----------
-interface Nav { route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; stop: () => void; rerouting: boolean; retryAt: number }
+interface Nav { route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; rate: number; stop: () => void; rerouting: boolean; retryAt: number }
 let nav: Nav | null = null
 let cooldown = 0
 
@@ -211,12 +211,13 @@ function loadLimits(n: Nav, r: Route) {
 function navigate(simulated: boolean) {
   if (!route || !place) return
   const wake = keepAwake()
-  const n: Nav = (nav = { route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: [], simulated, rerouting: false, retryAt: 0, stop: wake })
+  const n: Nav = (nav = { route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: [], simulated, rate: 1, rerouting: false, retryAt: 0, stop: wake })
   loadLimits(n, route)
   document.body.classList.add('nav')
+  document.body.classList.toggle('simulated', simulated)
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
   $('#turn').hidden = false
-  panel('nav', `<div class="stats"><div><b id="n-eta"></b><small>chegada</small></div><div><b id="n-time"></b><small>tempo</small></div><div><b id="n-dist"></b><small>distância</small></div></div>
+  panel('nav', `${simulated ? `<div class="rates" role="group" aria-label="Velocidade da simulação">${RATES.map((r) => `<button data-r="${r}" aria-pressed="${r === 1}">${r}x</button>`).join('')}</div>` : ''}<div class="stats"><div><b id="n-eta"></b><small>chegada</small></div><div><b id="n-time"></b><small>tempo</small></div><div><b id="n-dist"></b><small>distância</small></div></div>
     <button id="b-voice" aria-label="Voz do copiloto" aria-pressed="${voice}">${voice ? UI.sound : UI.mute}</button><button id="b-end" class="end">Sair</button>`)
   on('#b-end', () => endNav())
   on('#b-voice', () => {
@@ -226,7 +227,15 @@ function navigate(simulated: boolean) {
     $('#b-voice').setAttribute('aria-pressed', String(voice))
   })
   say(copilot.hello)
-  if (simulated) { const halt = simulate(route, navFix); n.stop = () => { halt(); wake() } }
+  if (simulated) {
+    const sim = simulate(route, navFix)
+    n.stop = () => { sim.stop(); view.pace = 1; wake() }
+    const buttons = sheet.querySelectorAll<HTMLElement>('[data-r]')
+    buttons.forEach((b) => b.addEventListener('click', () => {
+      sim.rate = n.rate = view.pace = Number(b.dataset.r)
+      buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    }))
+  }
   else if (me) navFix(me)
   view.follow('nav')
 }
@@ -250,7 +259,7 @@ function navFix(fix: Fix) {
   $('#kmh').classList.toggle('over', max !== null && kmh > max)
   $('#limit').hidden = max === null
   $('#limit').textContent = String(max ?? '')
-  if (!n.rerouting && !p.offRoute) { const line = n.announcer.next(p, speed); if (line) say(line) }
+  if (!n.rerouting && !p.offRoute) { const line = n.announcer.next(p, speed, n.rate); if (line) say(line) }
 }
 
 async function reroute(n: Nav, fix: Fix) {
@@ -272,7 +281,7 @@ function endNav(quiet = false) {
   if (!quiet) hush()
   const simulated = nav?.simulated
   nav = null
-  document.body.classList.remove('nav')
+  document.body.classList.remove('nav', 'simulated')
   $('#turn').hidden = true; $('#speed').hidden = true
   if (simulated && me) view.setMe(me.at, me.heading ?? 0)
   const at = view.center

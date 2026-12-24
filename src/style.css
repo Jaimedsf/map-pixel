@@ -92,6 +92,11 @@ body.nav #toast { top: calc(var(--top) + 96px) }
 #turn b { display: block; font-size: 1.75em; line-height: 1 }
 #turn span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; line-height: 1.15 }
 [data-panel=nav] #sheet { display: flex; align-items: center }
+[data-panel=nav].simulated #sheet { display: grid; grid-template-columns: 1fr auto auto; row-gap: 8px }
+[data-panel=nav].simulated :is(#tools, #speed) { margin-bottom: 54px }
+.rates { display: flex; gap: 6px; grid-column: 1 / -1 }
+.rates button { flex: 1; min-width: 0; padding: 0; min-height: 44px; border: 2px solid var(--line); border-radius: var(--radius) }
+.rates [aria-pressed=true] { background: var(--accent); color: var(--bg); border-color: var(--accent) }
 [data-panel=nav] #sheet .stats { padding: 0 }
 [data-panel=nav] #sheet .stats b { font-size: 1.1em }
 [data-panel=nav] .maplibregl-ctrl-top-left { top: calc(env(safe-area-inset-top) + 104px) }

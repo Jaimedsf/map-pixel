@@ -15,21 +15,27 @@ export function watchLocation(onFix: (f: Fix) => void, onError: (e: LocationErro
   return () => navigator.geolocation.clearWatch(id)
 }
 
-/** Percorre a rota sozinho, mais devagar perto das curvas. */
-export function simulate(route: Route, onFix: (f: Fix) => void): () => void {
+export const RATES = [1, 2, 4, 6, 10]
+const TICK = 0.2
+
+export interface Simulation { stop: () => void; rate: number }
+
+/** Percorre a rota sozinho, mais devagar perto das curvas. `rate` acelera o tempo, não o velocímetro. */
+export function simulate(route: Route, onFix: (f: Fix) => void): Simulation {
   let along = 0, i = 0
   const step = () => {
     const turnIn = Math.min(...route.maneuvers.filter((m) => m.kind !== 'start').map((m) => Math.abs(m.start - along)))
     const speed = Math.min(16, 6 + turnIn / 8)
-    along = Math.min(route.length, along + speed / 2)
+    along = Math.min(route.length, along + speed * TICK * sim.rate)
     while (i < route.coords.length - 2 && route.cum[i + 1] <= along) i++
     const span = route.cum[i + 1] - route.cum[i]
     const at: LngLat = lerp(route.coords[i], route.coords[i + 1], span ? (along - route.cum[i]) / span : 0)
     onFix({ at, accuracy: 5, speed, heading: bearing(route.coords[i], route.coords[i + 1]) })
   }
-  const id = setInterval(step, 500)
+  const id = setInterval(step, TICK * 1000)
+  const sim: Simulation = { rate: 1, stop: () => clearInterval(id) }
   step()
-  return () => clearInterval(id)
+  return sim
 }
 
 /** Bússola do aparelho. No iPhone, só pode ser pedida a partir de um toque. */

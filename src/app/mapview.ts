@@ -21,6 +21,8 @@ export class MapView {
   onUnfollow: () => void = () => {}
   onMe: () => void = () => {}
   private upright = false
+  /** Na simulação acelerada, o personagem precisa alcançar a posição mais rápido. */
+  pace = 1
   private me: Marker
   private flag: Marker
   private line: LngLat[] = []
@@ -140,7 +142,7 @@ export class MapView {
     const dt = Math.min(0.1, (now - this.last) / 1000)
     this.last = now
     if (this.target && this.shown) {
-      const k = 1 - Math.exp(-dt * 3)
+      const k = 1 - Math.exp(-dt * (2.4 + this.pace * 0.6))
       const d = turn(this.shown.heading, this.target.heading)
       if (distance(this.shown.at, this.target.at) > 0.05 || Math.abs(d) > 0.2) {
         this.shown = { at: lerp(this.shown.at, this.target.at, k), heading: (this.shown.heading + d * k + 360) % 360 }

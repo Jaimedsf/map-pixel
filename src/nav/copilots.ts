@@ -60,14 +60,15 @@ export class Announcer {
   private near = new Set<Maneuver>()
   constructor(public copilot: Copilot) {}
 
-  next(p: Progress, speed: number): string | null {
-    const v = Math.max(speed, 5)
+  /** `rate` > 1 na simulação acelerada: avisa mais cedo e, de 4x em diante, só o aviso da curva. */
+  next(p: Progress, speed: number, rate = 1): string | null {
+    const v = Math.max(speed, 5) * Math.min(rate, 2)
     const nearAt = Math.max(30, v * 5), farAt = Math.max(150, v * 25)
     if (p.toNext <= nearAt && !this.near.has(p.next)) {
       this.near.add(p.next); this.far.add(p.next)
       return p.next.kind === 'arrive' ? null : this.copilot.near(action(p.next))
     }
-    if (p.toNext <= farAt && !this.far.has(p.next)) {
+    if (rate < 4 && p.toNext <= farAt && !this.far.has(p.next)) {
       this.far.add(p.next)
       return this.copilot.far(spokenDistance(p.toNext), action(p.next))
     }
