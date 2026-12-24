@@ -11,8 +11,8 @@ import { formatClock, formatDistance, formatDuration } from './nav/format'
 import { distance, type LngLat } from './nav/geo'
 import { Tracker, type Fix } from './nav/progress'
 import type { Route } from './nav/route'
-import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit } from './services/api'
-import { entries, loadNearby, suggest } from './services/nearby'
+import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit, findHouse } from './services/api'
+import { book, entries, loadNearby, suggest } from './services/nearby'
 import { canDictate, dictate, hush, keepAwake, simulate, speak, watchCompass, watchLocation } from './services/device'
 import { THEMES, themeById } from './themes'
 
@@ -83,7 +83,10 @@ function pickable() {
   document.querySelectorAll<HTMLElement>('#results [data-i]').forEach((r) => r.addEventListener('click', () => {
     const p = results[+r.dataset.i!]
     ;(document.activeElement as HTMLElement)?.blur()
-    pick(p, true)
+    if (!p.house) { pick(p, true); return }
+    choose(p, 'Localizando o número…')
+    const id = request
+    void findHouse(p).then((full) => { if (id === request && sheet.dataset.kind === 'place') choose(full) })
   }))
 }
 
@@ -107,7 +110,7 @@ function home() {
   const hint = () => {
     const text = q.value.trim()
     if (text.length < 2) { $('#results').innerHTML = ''; return }
-    results = suggest(entries(), text, here())
+    results = suggest(entries(), text, here(), book)
     $('#results').innerHTML = rows(results) + `<button class="row find" id="b-find"><span class="ico">${UI.search}</span><span><b>Buscar “${esc(text)}”</b><small>em todo o mapa</small></span></button>`
     pickable()
     on('#b-find', go)
@@ -153,17 +156,17 @@ let route: Route | null = null
 let origin: LngLat = start.at
 let request = 0
 
-function choose(p: Place) {
+function choose(p: Place, busy?: string) {
   if (!place) origin = view.center
   place = p; route = null; request++
   view.setFlag(p.at); view.setLine([]); view.show(p.at)
-  placeCard()
+  placeCard(busy)
 }
 
 const placeHead = () => `<header><span class="ico big">${icon(iconFor(place!.cls))}</span><div><h2>${esc(place!.name)}</h2><p>${esc(place!.detail)}</p></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>`
 
-function placeCard(busy = false) {
-  panel('place', `${placeHead()}<button id="b-route" class="main" ${busy ? 'disabled' : ''}>${busy ? 'Calculando rota…' : 'Traçar rota'}</button>`)
+function placeCard(busy?: string) {
+  panel('place', `${placeHead()}<button id="b-route" class="main" ${busy ? 'disabled' : ''}>${busy ?? 'Traçar rota'}</button>`)
   on('#b-x', home)
   on('#b-route', plan)
 }
@@ -172,7 +175,7 @@ async function plan() {
   if (!place) return
   const id = ++request
   const gps = me
-  placeCard(true)
+  placeCard('Calculando rota…')
   try {
     const r = await getRoute(gps?.at ?? origin, place.at)
     if (id !== request) return

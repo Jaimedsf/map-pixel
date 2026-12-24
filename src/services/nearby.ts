@@ -2,6 +2,7 @@ import { VectorTile } from '@mapbox/vector-tile'
 import { PbfReader } from 'pbf'
 import { TILES } from '../map/style'
 import { distance, type LngLat } from '../nav/geo'
+import { AddressBook, splitNumber } from './addresses'
 import type { Place } from './api'
 
 /** Índice local de lugares e ruas, montado com os blocos do próprio mapa. Nada do que é digitado sai do celular. */
@@ -37,7 +38,18 @@ const nearest = (at: LngLat[], me: LngLat) => {
   return { at: best, d }
 }
 
-export function suggest(entries: Iterable<Entry>, text: string, me: LngLat, limit = 7): Place[] {
+export function suggest(entries: Iterable<Entry>, text: string, me: LngLat, book?: AddressBook, limit = 7): Place[] {
+  const all = [...entries], split = book && splitNumber(text)
+  const houses: Place[] = []
+  if (split && words(split.street).some((w) => !TYPES.has(SHORT[w] ?? w) && !LINKS.has(w))) {
+    for (const { e, at } of ranked(all.filter((e) => e.kind === 'street'), split.street, me).slice(0, 3))
+      houses.push({ name: `${e.name}, ${split.n}`, detail: 'Endereço', at: book!.find(e.name, split.n, me)?.at ?? at, house: { street: e.name, n: split.n } })
+  }
+  const rest = ranked(all, text, me).map(({ e, at }) => ({ name: e.name, detail: e.kind === 'street' ? 'Rua ou avenida' : e.kind === 'place' ? 'Bairro ou cidade' : '', at, cls: e.cls }))
+  return [...houses, ...rest].slice(0, limit)
+}
+
+function ranked(entries: Iterable<Entry>, text: string, me: LngLat) {
   const typed = words(text)
   if (!typed.length) return []
   const found: { e: Entry; score: number; at: LngLat; d: number }[] = []
@@ -45,8 +57,7 @@ export function suggest(entries: Iterable<Entry>, text: string, me: LngLat, limi
     const score = match(typed, e.words)
     if (score) found.push({ e, score, ...nearest(e.at, me) })
   }
-  return found.sort((a, b) => b.score - a.score || a.d - b.d).slice(0, limit)
-    .map(({ e, at }) => ({ name: e.name, detail: e.kind === 'street' ? 'Rua ou avenida' : e.kind === 'place' ? 'Bairro ou cidade' : '', at, cls: e.cls }))
+  return found.sort((a, b) => b.score - a.score || a.d - b.d)
 }
 
 export const tileOf = ([lon, lat]: LngLat, z = Z): [number, number] => {
@@ -62,7 +73,7 @@ export function addTo(index: Map<string, Entry>, kind: Entry['kind'], name: stri
   else if (kind === 'street') old.at.push(at)
 }
 
-function readTile(data: ArrayBuffer, x: number, y: number, index: Map<string, Entry>) {
+export function readTile(data: ArrayBuffer, x: number, y: number, index: Map<string, Entry>) {
   const tile = new VectorTile(new PbfReader(new Uint8Array(data)))
   for (const [layer, kind] of [['poi', 'poi'], ['transportation_name', 'street'], ['place', 'place']] as const) {
     const l = tile.layers[layer]
@@ -72,11 +83,18 @@ function readTile(data: ArrayBuffer, x: number, y: number, index: Map<string, En
       const g = f.toGeoJSON(x, y, Z).geometry as any
       const line: LngLat[] | null = g.type === 'LineString' ? g.coordinates : g.type === 'MultiLineString' ? g.coordinates[0] : null
       const at = line ? line[line.length >> 1] : g.type === 'MultiPoint' ? g.coordinates[0] : g.coordinates
+      if (line) for (const part of g.type === 'LineString' ? [g.coordinates] : g.coordinates) book.addStreet(String(p.name), part)
       if (typeof at?.[0] === 'number') addTo(index, kind, String(p.name), at, kind === 'poi' ? p.class : undefined)
     }
   }
+  const h = tile.layers.housenumber
+  for (let i = 0; h && i < h.length; i++) {
+    const f = h.feature(i), g = f.toGeoJSON(x, y, Z).geometry as any
+    for (const at of g.type === 'Point' ? [g.coordinates] : g.type === 'MultiPoint' ? g.coordinates : []) book.addHouse(String(f.properties.housenumber), at)
+  }
 }
 
+export const book = new AddressBook()
 const index = new Map<string, Entry>()
 const loaded = new Set<string>()
 let template: Promise<string> | undefined
@@ -99,6 +117,6 @@ export async function loadNearby([lon, lat]: LngLat, onRing: () => void): Promis
         .catch(() => { loaded.delete(key) }))
     }
     await Promise.all(jobs)
-    if (jobs.length) onRing()
+    if (jobs.length) { book.refresh(); onRing() }
   }
 }

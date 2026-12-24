@@ -12,6 +12,7 @@ export interface PointerOption {
 const CAR = ['...RRRRRR...', '..RRRRRRRR..', '.KRYRRRRYRK.', '.KRRRRRRRRK.', '..RCCCCCCR..', '..RCCCCCCR..', '..RRRRRRRR..', '..RRRRRRRR..', '.KRCCCCCCRK.', '.KRRRRRRRRK.', '..RrRRRRrR..', '...rrrrrr...']
 const TRUCK = ['...YYYYYY...', '..YYYYYYYY..', '.KYCCCCCCYK.', '.KYCCCCCCYK.', '..YYYYYYYY..', '..NNNNNNNN..', '..NnNNNNnN..', '.KNnNNNNnNK.', '.KNnNNNNnNK.', '..NnNNNNnN..', '..NNNNNNNN..', '..RnnnnnnR..']
 const CAT = ['.O........O.', '.OO......OO.', '.OPOOOOOOPO.', '.OOOOyyOOOO.', '.OOOOOOOOOO.', '.OOKOOOOKOO.', '.OOOOPPOOOO.', '.wWWKWWKWWw.', '..OWWKKWWO..', '...OOOOOO...', '..OOOWWOOO..', '..OO.WW.OO..']
+const CALICO = ['.O........K.', '.OO......KK.', '.OPOWWWWKPK.', '.OOOWWWWKKK.', '.OOOWWWWKKK.', '.OOGWWWWGKK.', '.OWWWPPWWWK.', '.wWWKWWKWWw.', '..WWWKKWWW..', '...WWWWWW...', '..OOWWWWKK..', '..OO.WW.KK..']
 const KNIGHT = ['.....RR.....', '....RRRR....', '...SSSSSS...', '..SwwwwwwS..', '..SwKKKKwS..', '..SwCKKCwS..', '..SwwwwwwS..', '...SSSSSS...', '..BBBYYBBB..', '.SBBBYYBBBS.', '.S.BBBBBB.S.', '...ss..ss...']
 const UFO = ['....CCCC....', '...CWCCCC...', '..CWCCCCCC..', '..CCCCCCCC..', '.SSSSSSSSSS.', 'SwwwwwwwwwwS', 'SYwwRwwYwwRS', '.ssssssssss.', '..ss.ss.ss..', '...Y.YY.Y...', '..Y..YY..Y..', '............']
 const ALIEN = ['..G......G..', '...G....G...', '..GGGGGGGG..', '.GGWWGGWWGG.', 'GGGWKGGKWGGG', 'GGGGGGGGGGGG', 'GgGGGGGGGGgG', 'G.GKKKKKKG.G', 'G.GGWGGWGG.G', '..GGGGGGGG..', '...GG..GG...', '..gg....gg..']
@@ -39,7 +40,7 @@ const pixel = (id: string, name: string, grid: string[], upright = false) => ({ 
 const vector = (id: keyof typeof SHAPES, name: string, upright = false, fill?: string) => ({ id, name, upright, fill })
 
 const SETS: Record<string, (ReturnType<typeof pixel> | ReturnType<typeof vector>)[]> = {
-  pixel: [pixel('bloco', 'Bloco', PIXEL_POINTER), pixel('carro', 'Carrinho', CAR), pixel('picape', 'Picape', TRUCK), pixel('gato', 'Gato', CAT, true), pixel('cavaleiro', 'Cavaleiro', KNIGHT, true)],
+  pixel: [pixel('bloco', 'Bloco', PIXEL_POINTER), pixel('carro', 'Carrinho', CAR), pixel('picape', 'Picape', TRUCK), pixel('gato', 'Gato laranja', CAT, true), pixel('tricolor', 'Gata tricolor', CALICO, true), pixel('cavaleiro', 'Cavaleiro', KNIGHT, true)],
   quadrinhos: [vector('arrow', 'Seta'), vector('car', 'Carro'), vector('moto', 'Moto', false, '#3f88c5'), vector('plane', 'Avião de papel', false, '#ffffff'), vector('hero', 'Heroína', true)],
   devastada: [vector('arrow', 'Seta'), vector('buggy', 'Buggy'), vector('moto', 'Moto'), vector('radar', 'Radiação', true), vector('skull', 'Caveira', true)],
   velocidade: [vector('arrow', 'Seta'), vector('racer', 'Fórmula'), vector('car', 'Esportivo', false, '#ff3fb4'), vector('moto', 'Moto'), vector('bolt', 'Raio', true)],
@@ -51,4 +52,4 @@ export const pointersOf = (t: Theme): PointerOption[] => SETS[t.id].map((o) => (
   id: o.id, name: o.name, upright: o.upright,
   svg: 'grid' in o ? pixelSvg(o.grid, t.pointer.stroke) : view(SHAPES[o.id](o.fill ?? t.pointer.fill, t.pointer.stroke)),
 }))
-export const PIXEL_GRIDS = [CAR, TRUCK, CAT, KNIGHT, UFO, ALIEN, ROCKET]
+export const PIXEL_GRIDS = [CAR, TRUCK, CAT, CALICO, KNIGHT, UFO, ALIEN, ROCKET]

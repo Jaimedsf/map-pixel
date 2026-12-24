@@ -5,7 +5,10 @@ import { parseValhalla, type Route } from '../nav/route'
 const NOMINATIM = 'https://nominatim.openstreetmap.org'
 const VALHALLA = 'https://valhalla1.openstreetmap.de'
 
-export interface Place { name: string; detail: string; at: LngLat; cls?: string }
+export interface Place { name: string; detail: string; at: LngLat; cls?: string
+  /** Endereço sugerido com posição só estimada: confirme com findHouse. */
+  house?: { street: string; n: number }
+}
 
 const RETRY_MS = 1100
 
@@ -103,6 +106,29 @@ export async function search(text: string, near: LngLat, signal?: AbortSignal): 
   if (!close && !local.length && core !== q) local = await ask(core, true)
   if (!general.length && !local.length && core !== q) return rank(await ask(withoutNumber(q)), [], box)
   return rank(general, local, box)
+}
+
+const plain = (s = '') => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** Entre as respostas, a casa com esse número nessa rua, a mais próxima da estimativa. */
+export function pickHouse(found: any[], street: string, n: number, guess: LngLat): Place | null {
+  const [best] = found
+    .filter((x) => plain(x.address?.road) === plain(street) && parseInt(x.address?.house_number, 10) === n)
+    .map((x) => ({ x, d: distance(guess, [Number(x.lon), Number(x.lat)]) })).sort((a, b) => a.d - b.d)
+  if (!best) return null
+  const { importance: _, ...p } = parsePlace(best.x), name = `${street}, ${n}`
+  return p.name === name ? p : { ...p, name, detail: [p.name, ...p.detail.split(' · ').filter((v) => !v.startsWith(best.x.address.road))].slice(0, 3).join(' · ') }
+}
+
+/** Confirma no Nominatim um endereço que a pessoa tocou. Sem resposta, devolve a estimativa, avisando. */
+export async function findHouse(p: Place): Promise<Place> {
+  const { street, n } = p.house!
+  const guess = (why: string): Place => ({ name: p.name, at: p.at, detail: `Posição aproximada: ${why}` })
+  try {
+    const box = around([Number(p.at[0].toFixed(2)), Number(p.at[1].toFixed(2))], 0.1).map((v) => v.toFixed(2)).join(',')
+    const found = await nominatim('search', { q: `${street}, ${n}`, limit: '10', viewbox: box, bounded: '1' })
+    return pickHouse(found, street, n, p.at) ?? guess('este número não está no mapa')
+  } catch (e) { return guess(`não deu para confirmar (${reason(e)})`) }
 }
 
 export async function placeAt(at: LngLat): Promise<Place> {

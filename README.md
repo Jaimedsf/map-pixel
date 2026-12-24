@@ -26,7 +26,8 @@ Antes de um lançamento comercial, troque busca e rotas por um plano pago ou ser
 (endereços em `src/services/api.ts`). Fontes: OFL. Ícones Maki: CC0. Ícones de pixel: próprios.
 
 As sugestões ao digitar são montadas no próprio celular com os blocos do mapa em volta
-(`src/services/nearby.ts`, cerca de 5 MB na primeira busca). O Nominatim só é chamado ao tocar em Buscar.
+(`src/services/nearby.ts`, cerca de 5 MB na primeira busca). O Nominatim só é chamado ao tocar em Buscar ou
+em um endereço com número, para confirmar a posição da casa (`findHouse`).
 
 ## Limites conhecidos
 
