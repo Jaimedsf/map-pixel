@@ -1,0 +1,65 @@
+import { bearing, project, type LngLat } from './geo'
+import type { Maneuver, Route } from './route'
+
+export interface Fix { at: LngLat; accuracy: number; heading?: number | null; speed?: number | null }
+
+export interface Progress {
+  at: LngLat
+  bearing: number
+  along: number
+  segment: number
+  next: Maneuver
+  toNext: number
+  remaining: number
+  remainingTime: number
+  offRoute: boolean
+  arrived: boolean
+}
+
+const OFF_METERS = 40, OFF_FIXES = 3, ARRIVE_METERS = 25
+
+/** Acompanha a posição ao longo de uma rota. */
+export class Tracker {
+  private along = 0
+  private strikes = 0
+  constructor(readonly route: Route) {}
+
+  update(fix: Fix): Progress {
+    const limit = Math.max(OFF_METERS, fix.accuracy)
+    // Primeiro procura perto de onde estávamos: ruas repetidas não podem puxar a posição.
+    let hit = this.search(fix.at, this.along - 60, this.along + 300)
+    if (hit.off > limit) {
+      const ahead = this.search(fix.at, this.along, Infinity)
+      if (ahead.off <= limit) hit = ahead
+    }
+    if (hit.off > limit) this.strikes++
+    else { this.strikes = 0; this.along = hit.along }
+
+    const { route, along } = this
+    const next = route.maneuvers.find((m) => m.kind !== 'start' && m.start > along + 1) ?? route.maneuvers[route.maneuvers.length - 1]
+    const i = route.maneuvers.indexOf(next)
+    const prev = route.maneuvers[Math.max(0, i - 1)]
+    const span = next.start - prev.start
+    const toNext = Math.max(0, next.start - along)
+    const later = route.maneuvers.slice(i).reduce((s, m) => s + m.duration, 0)
+    const remaining = Math.max(0, route.length - along)
+    return {
+      at: hit.at, along, segment: hit.i, next, toNext, remaining,
+      bearing: bearing(route.coords[hit.i], route.coords[hit.i + 1]),
+      remainingTime: later + (span > 0 ? prev.duration * Math.min(1, toNext / span) : 0),
+      offRoute: this.strikes >= OFF_FIXES,
+      arrived: remaining < ARRIVE_METERS,
+    }
+  }
+
+  private search(p: LngLat, from: number, to: number) {
+    const { coords, cum } = this.route
+    let best = { off: Infinity, along: 0, i: 0, at: coords[0] }
+    for (let i = 0; i < coords.length - 1; i++) {
+      if (cum[i + 1] < from || cum[i] > to || cum[i + 1] === cum[i]) continue
+      const q = project(p, coords[i], coords[i + 1])
+      if (q.off < best.off) best = { off: q.off, at: q.at, i, along: cum[i] + q.t * (cum[i + 1] - cum[i]) }
+    }
+    return best
+  }
+}

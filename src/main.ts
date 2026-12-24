@@ -1,0 +1,338 @@
+import './style.css'
+import { badgeSvg } from './art/badges'
+import { pixelSvg, PIXEL_ICONS, type IconKey } from './art/pixelIcons'
+import { iconFor } from './art/poi'
+import { UI, turnIcon } from './app/icons'
+import { MapView } from './app/mapview'
+import { copilotFace, worldPreview } from './app/previews'
+import { Announcer, COPILOTS } from './nav/copilots'
+import { formatClock, formatDistance, formatDuration } from './nav/format'
+import type { LngLat } from './nav/geo'
+import { Tracker, type Fix } from './nav/progress'
+import type { Route } from './nav/route'
+import { getLimits, getRoute, limitAt, placeAt, search, type Place, type SpeedLimit } from './services/api'
+import { canDictate, dictate, hush, keepAwake, simulate, speak, watchCompass, watchLocation } from './services/device'
+import { THEMES, themeById } from './themes'
+
+const store = {
+  get(k: string) { try { return localStorage.getItem(`mp:${k}`) } catch { return null } },
+  set(k: string, v: string) { try { localStorage.setItem(`mp:${k}`, v) } catch { /* modo privado */ } },
+}
+const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+let theme = themeById(store.get('theme'))
+let copilot = COPILOTS.find((c) => c.id === store.get('copilot')) ?? COPILOTS[0]
+let voice = store.get('voice') !== 'off'
+
+$('#ui').innerHTML = `
+  <section id="turn" class="card" aria-live="polite" hidden></section>
+  <div id="speed" hidden><div id="limit" hidden></div><div id="kmh"></div></div>
+  <div id="tools" class="card">
+    <button id="b-worlds" aria-label="Trocar de mundo">${UI.layers}</button>
+    <button id="b-locate" aria-label="Minha localização">${UI.locate}</button>
+  </div>
+  <div id="toast" class="card" role="status"></div>
+  <section id="sheet" class="card"></section>`
+
+let start: { at: LngLat; zoom: number } = { at: [-38.5135, -3.7215], zoom: 15.6 }
+try { const s = JSON.parse(store.get('view') ?? ''); if (Array.isArray(s.at) && s.at.every(Number.isFinite) && Number.isFinite(s.zoom)) start = s } catch { /* primeira visita */ }
+const view = new MapView($('#map'), start.at, start.zoom, theme)
+if (import.meta.env.DEV || location.hash === '#teste') (window as any).__map = view.map
+
+// ---------- aparência ----------
+function applyTheme() {
+  const s = document.documentElement.style, u = theme.ui
+  for (const [k, v] of Object.entries(u)) s.setProperty(`--${k}`, v)
+  s.setProperty('--font', `"${theme.font.map}"`)
+  document.documentElement.dataset.world = theme.id
+  document.documentElement.style.colorScheme = theme.dark ? 'dark' : 'light'
+  $<HTMLMetaElement>('meta[name=theme-color]').content = u.bg
+}
+applyTheme()
+const icon = (k: IconKey) => (theme.icons === 'pixel' ? pixelSvg(PIXEL_ICONS[k], theme.iconOutline) : badgeSvg(k, theme.icons))
+
+let toastTimer = 0
+function toast(msg: string) {
+  $('#toast').textContent = msg
+  $('#toast').classList.add('on')
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => $('#toast').classList.remove('on'), 4500)
+}
+
+// ---------- painel de baixo ----------
+const sheet = $('#sheet')
+function panel(kind: string, html: string) {
+  sheet.dataset.kind = kind
+  sheet.innerHTML = html
+  document.body.dataset.panel = kind
+}
+const on = (sel: string, fn: (e: Event) => void) => $(sel).addEventListener('click', fn)
+
+let results: Place[] = []
+let query: AbortController | undefined
+let typing = 0
+
+function home() {
+  place = null; route = null; request++
+  query?.abort()
+  view.setLine([]); view.setFlag(null)
+  panel('home', `
+    <form id="find" role="search">
+      <span class="lead">${UI.search}</span>
+      <input id="q" type="search" placeholder="Para onde?" aria-label="Para onde?" autocomplete="off" enterkeyhint="search">
+      ${canDictate() ? `<button type="button" id="b-mic" aria-label="Buscar por voz">${UI.mic}</button>` : ''}
+      <button type="button" id="b-set" aria-label="Ajustes">${UI.gear}</button>
+    </form>
+    <div id="results"></div>`)
+  const q = $<HTMLInputElement>('#q')
+  q.addEventListener('input', () => { clearTimeout(typing); typing = window.setTimeout(() => runSearch(q.value), 300) })
+  $('#find').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typing); void runSearch(q.value); q.blur() })
+  on('#b-set', settings)
+  if (canDictate()) on('#b-mic', () => {
+    $('#b-mic').classList.add('live')
+    dictate((t) => { q.value = t; void runSearch(t) }, (ok) => { document.querySelector('#b-mic')?.classList.remove('live'); if (!ok) toast('Não entendi. Tente de novo ou digite o destino.') })
+  })
+}
+
+async function runSearch(text: string) {
+  query?.abort()
+  const box = document.querySelector('#results')
+  if (!box) return
+  const q = text.trim()
+  if (q.length < 2) { box.innerHTML = ''; return }
+  const mine = (query = new AbortController())
+  if (!box.innerHTML) box.innerHTML = '<p class="note">Procurando…</p>'
+  try {
+    const found = await search(q, me?.at ?? view.center, mine.signal)
+    if (mine.signal.aborted) return
+    results = found
+    box.innerHTML = found.length
+      ? found.map((p, i) => `<button class="row" data-i="${i}"><span class="ico">${icon(iconFor(p.cls))}</span><span><b>${esc(p.name)}</b><small>${esc(p.detail)}</small></span></button>`).join('')
+      : '<p class="note">Nada encontrado. Tente incluir a cidade.</p>'
+    box.querySelectorAll<HTMLElement>('.row').forEach((r) => r.addEventListener('click', () => { (document.activeElement as HTMLElement)?.blur(); choose(results[+r.dataset.i!]) }))
+  } catch {
+    if (!mine.signal.aborted) box.innerHTML = '<p class="note">A busca não respondeu. Verifique a internet e tente de novo.</p>'
+  }
+}
+
+// ---------- destino e rota ----------
+let me: Fix | null = null
+let place: Place | null = null
+let route: Route | null = null
+let origin: LngLat = start.at
+let request = 0
+
+function choose(p: Place) {
+  if (!place) origin = view.center
+  place = p; route = null; request++
+  view.setFlag(p.at); view.setLine([]); view.show(p.at)
+  placeCard()
+}
+
+const placeHead = () => `<header><span class="ico big">${icon(iconFor(place!.cls))}</span><div><h2>${esc(place!.name)}</h2><p>${esc(place!.detail)}</p></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>`
+
+function placeCard(busy = false) {
+  panel('place', `${placeHead()}<button id="b-route" class="main" ${busy ? 'disabled' : ''}>${busy ? 'Calculando rota…' : 'Traçar rota'}</button>`)
+  on('#b-x', home)
+  on('#b-route', plan)
+}
+
+async function plan() {
+  if (!place) return
+  const id = ++request
+  const gps = me
+  placeCard(true)
+  try {
+    const r = await getRoute(gps?.at ?? origin, place.at)
+    if (id !== request) return
+    route = r
+    view.setLine(r.coords)
+    panel('plan', `${placeHead()}
+      <div class="stats"><div><b>${formatDuration(r.duration)}</b><small>tempo</small></div><div><b>${formatDistance(r.length)}</b><small>distância</small></div><div><b>${formatClock(new Date(Date.now() + r.duration * 1000))}</b><small>chegada</small></div></div>
+      ${gps ? '' : '<p class="note">Sem sua localização: a rota sai do centro do mapa. Você pode simular.</p>'}
+      <div class="pair">${gps ? '<button id="b-go" class="main">Iniciar</button>' : ''}<button id="b-sim" class="${gps ? 'alt' : 'main'}">Simular</button></div>`)
+    on('#b-x', home)
+    if (gps) on('#b-go', () => navigate(false))
+    on('#b-sim', () => navigate(true))
+    view.fit(r.coords, sheet.offsetHeight + 60)
+  } catch {
+    if (id !== request) return
+    placeCard()
+    toast('Não consegui traçar a rota. Tente de novo em instantes.')
+  }
+}
+
+// ---------- navegação ----------
+interface Nav { route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; stop: () => void; rerouting: boolean; retryAt: number }
+let nav: Nav | null = null
+let cooldown = 0
+
+const say = (t: string) => { if (voice) speak(t, copilot) }
+
+function loadLimits(n: Nav, r: Route) {
+  n.limits = []
+  getLimits(r).then((l) => { if (n.route === r) n.limits = l }).catch(() => {})
+}
+
+function navigate(simulated: boolean) {
+  if (!route || !place) return
+  const wake = keepAwake()
+  const n: Nav = (nav = { route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: [], simulated, rerouting: false, retryAt: 0, stop: wake })
+  loadLimits(n, route)
+  document.body.classList.add('nav')
+  document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
+  $('#turn').hidden = false
+  panel('nav', `<div class="stats"><div><b id="n-eta"></b><small>chegada</small></div><div><b id="n-time"></b><small>tempo</small></div><div><b id="n-dist"></b><small>distância</small></div></div>
+    <button id="b-voice" aria-label="Voz do copiloto" aria-pressed="${voice}">${voice ? UI.sound : UI.mute}</button><button id="b-end" class="end">Sair</button>`)
+  on('#b-end', () => endNav())
+  on('#b-voice', () => {
+    voice = !voice; store.set('voice', voice ? 'on' : 'off')
+    if (!voice) hush()
+    $('#b-voice').innerHTML = voice ? UI.sound : UI.mute
+    $('#b-voice').setAttribute('aria-pressed', String(voice))
+  })
+  say(copilot.hello)
+  if (simulated) { const halt = simulate(route, navFix); n.stop = () => { halt(); wake() } }
+  else if (me) navFix(me)
+  view.follow('nav')
+}
+
+function navFix(fix: Fix) {
+  if (!nav) return
+  const n = nav, p = n.tracker.update(fix), speed = fix.speed ?? 0
+  if (p.arrived) { arrive(); return }
+  view.setMe(p.offRoute ? fix.at : p.at, p.offRoute ? fix.heading ?? p.bearing : p.bearing)
+  view.setLine([p.at, ...n.route.coords.slice(p.segment + 1)])
+  if (p.offRoute) void reroute(n, fix)
+
+  const street = p.next.kind === 'arrive' ? place!.name : p.next.street || 'Continue na rota'
+  $('#turn').innerHTML = `${turnIcon(p.next.kind)}<div><b>${n.rerouting ? 'Recalculando…' : formatDistance(p.toNext)}</b><span>${esc(street)}${p.next.exit ? ` · ${p.next.exit}ª saída` : ''}</span></div>`
+  $('#n-eta').textContent = formatClock(new Date(Date.now() + p.remainingTime * 1000))
+  $('#n-time').textContent = formatDuration(p.remainingTime)
+  $('#n-dist').textContent = formatDistance(p.remaining)
+  const kmh = Math.round(speed * 3.6), max = limitAt(n.limits, p.along)
+  $('#speed').hidden = false
+  $('#kmh').innerHTML = `<b>${kmh}</b><small>km/h</small>`
+  $('#kmh').classList.toggle('over', max !== null && kmh > max)
+  $('#limit').hidden = max === null
+  $('#limit').textContent = String(max ?? '')
+  if (!n.rerouting && !p.offRoute) { const line = n.announcer.next(p, speed); if (line) say(line) }
+}
+
+async function reroute(n: Nav, fix: Fix) {
+  if (n.rerouting || Date.now() < n.retryAt || !place) return
+  n.rerouting = true
+  say(copilot.reroute)
+  try {
+    const r = await getRoute(fix.at, place.at, (fix.speed ?? 0) > 2 ? fix.heading : null)
+    if (nav !== n) return
+    n.route = r; n.tracker = new Tracker(r); n.announcer = new Announcer(copilot)
+    loadLimits(n, r)
+  } catch {
+    if (nav === n) toast('Sem resposta do serviço de rotas. Vou tentar de novo.')
+  } finally { n.rerouting = false; n.retryAt = Date.now() + 10000 }
+}
+
+function endNav(quiet = false) {
+  nav?.stop()
+  if (!quiet) hush()
+  const simulated = nav?.simulated
+  nav = null
+  document.body.classList.remove('nav')
+  $('#turn').hidden = true; $('#speed').hidden = true
+  if (simulated && me) view.setMe(me.at, me.heading ?? 0)
+  const at = view.center
+  home()
+  view.show(at, 15, 80)
+}
+
+function arrive() {
+  const name = place!.name
+  say(copilot.arrive)
+  endNav(true)
+  panel('done', `<div class="done"><span class="ico huge">${pixelSvg(PIXEL_ICONS.star)}</span><h2>Fase concluída!</h2><p>${esc(name)}</p><button id="b-ok" class="main">Continuar</button></div>`)
+  on('#b-ok', home)
+}
+
+// ---------- mundos e ajustes ----------
+function back() { if (!nav) home() }
+
+function worlds() {
+  if (nav) { // durante a navegação, um toque passa para o próximo mundo
+    setWorld(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length].id)
+    toast(theme.name)
+    return
+  }
+  if (sheet.dataset.kind === 'worlds') return back()
+  panel('worlds', `<header><div><h2>Escolha seu mundo</h2></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>
+    <div class="worlds">${THEMES.map((t) => `<button data-w="${t.id}" aria-pressed="${t === theme}"><img alt="" src="${worldPreview(t)}"><b>${t.name}</b><small>${t.blurb}</small></button>`).join('')}</div>`)
+  on('#b-x', back)
+  sheet.querySelectorAll<HTMLElement>('[data-w]').forEach((b) => b.addEventListener('click', () => {
+    setWorld(b.dataset.w!)
+    sheet.querySelectorAll('[data-w]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+  }))
+}
+
+function setWorld(id: string) {
+  theme = themeById(id)
+  store.set('theme', theme.id)
+  applyTheme()
+  void view.setTheme(theme)
+}
+
+function settings() {
+  panel('settings', `<header><div><h2>Seu copiloto</h2></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>
+    <div class="pilots">${COPILOTS.map((c) => `<button data-c="${c.id}" aria-pressed="${c === copilot}">${copilotFace(c.id)}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`).join('')}</div>
+    <label class="switch"><span>Falar instruções</span><input id="s-voice" type="checkbox" ${voice ? 'checked' : ''}></label>
+    <p class="note">Mapa © OpenStreetMap, OpenMapTiles e OpenFreeMap. Busca por Photon. Rotas por Valhalla (FOSSGIS). Para buscar ou traçar rotas, os pontos escolhidos e sua posição são enviados a esses serviços.</p>`)
+  on('#b-x', back)
+  $<HTMLInputElement>('#s-voice').addEventListener('change', (e) => { voice = (e.target as HTMLInputElement).checked; store.set('voice', voice ? 'on' : 'off'); if (!voice) hush() })
+  sheet.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => b.addEventListener('click', () => {
+    copilot = COPILOTS.find((c) => c.id === b.dataset.c)!
+    store.set('copilot', copilot.id)
+    sheet.querySelectorAll('[data-c]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    say(copilot.hello)
+  }))
+}
+
+// ---------- localização ----------
+let stopWatch = () => {}
+let compass = false
+function locate(asked: boolean) {
+  stopWatch()
+  let first = true
+  stopWatch = watchLocation((f) => {
+    const previous = me
+    me = f
+    if (nav) { if (!nav.simulated) navFix(f); return }
+    view.setMe(f.at, (f.speed ?? 0) > 1 ? f.heading ?? null : null)
+    if (first && (asked || !previous) && !place) view.follow('follow')
+    first = false
+  }, (e) => {
+    if (e === 'denied') { me = null; stopWatch() }
+    if (e === 'denied' || asked) toast(e === 'denied' ? 'Localização bloqueada. Libere nos ajustes do navegador para navegar.' : 'Ainda sem sinal de GPS.')
+  })
+}
+on('#b-worlds', worlds)
+on('#b-locate', () => {
+  if (!compass) { compass = true; void watchCompass((h) => { if (!nav && (me?.speed ?? 0) <= 1) view.setHeading(h) }) }
+  if (nav) view.follow('nav')
+  else if (me) view.follow('follow')
+  else locate(true)
+})
+view.onPick = (p, known) => {
+  if (nav) return
+  choose(known ? p : { ...p, name: 'Ponto no mapa' })
+  if (known) return
+  const id = request
+  void placeAt(p.at).then((full) => { if (id === request && sheet.dataset.kind === 'place') { place = full; placeCard() } })
+}
+view.map.on('moveend', () => {
+  if (nav) return
+  clearTimeout(cooldown)
+  cooldown = window.setTimeout(() => store.set('view', JSON.stringify({ at: view.center, zoom: view.map.getZoom() })), 500)
+})
+
+home()
+locate(false)

@@ -1,0 +1,81 @@
+import { bearing, lerp, type LngLat } from '../nav/geo'
+import type { Fix } from '../nav/progress'
+import type { Route } from '../nav/route'
+import type { Copilot } from '../nav/copilots'
+
+export type LocationError = 'denied' | 'unavailable'
+
+export function watchLocation(onFix: (f: Fix) => void, onError: (e: LocationError) => void): () => void {
+  if (!navigator.geolocation) { onError('unavailable'); return () => {} }
+  const id = navigator.geolocation.watchPosition(
+    ({ coords: c }) => onFix({ at: [c.longitude, c.latitude], accuracy: c.accuracy, heading: Number.isFinite(c.heading) ? c.heading : null, speed: c.speed }),
+    (e) => { if (e.code !== e.TIMEOUT) onError(e.code === e.PERMISSION_DENIED ? 'denied' : 'unavailable') },
+    { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 },
+  )
+  return () => navigator.geolocation.clearWatch(id)
+}
+
+/** Percorre a rota sozinho, mais devagar perto das curvas. */
+export function simulate(route: Route, onFix: (f: Fix) => void): () => void {
+  let along = 0, i = 0
+  const step = () => {
+    const turnIn = Math.min(...route.maneuvers.filter((m) => m.kind !== 'start').map((m) => Math.abs(m.start - along)))
+    const speed = Math.min(16, 6 + turnIn / 8)
+    along = Math.min(route.length, along + speed / 2)
+    while (i < route.coords.length - 2 && route.cum[i + 1] <= along) i++
+    const span = route.cum[i + 1] - route.cum[i]
+    const at: LngLat = lerp(route.coords[i], route.coords[i + 1], span ? (along - route.cum[i]) / span : 0)
+    onFix({ at, accuracy: 5, speed, heading: bearing(route.coords[i], route.coords[i + 1]) })
+  }
+  const id = setInterval(step, 500)
+  step()
+  return () => clearInterval(id)
+}
+
+/** Bússola do aparelho. No iPhone, só pode ser pedida a partir de um toque. */
+export async function watchCompass(onHeading: (deg: number) => void): Promise<void> {
+  const E = (window as any).DeviceOrientationEvent
+  if (!E) return
+  if (E.requestPermission && (await E.requestPermission().catch(() => 'denied')) !== 'granted') return
+  const handler = (e: any) => {
+    const h = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null)
+    if (h != null) onHeading(h)
+  }
+  window.addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', handler)
+}
+
+export function speak(text: string, c: Copilot): void {
+  const s = window.speechSynthesis
+  if (!s) return
+  s.cancel()
+  const u = new SpeechSynthesisUtterance(text)
+  u.lang = 'pt-BR'
+  u.voice = s.getVoices().find((v) => v.lang.replace('_', '-') === 'pt-BR') ?? null
+  u.pitch = c.pitch
+  u.rate = c.rate
+  s.speak(u)
+}
+export const hush = () => window.speechSynthesis?.cancel()
+
+/** Mantém a tela acesa enquanto navega; volta a pedir quando o app reaparece. */
+export function keepAwake(): () => void {
+  let lock: any, on = true
+  const ask = async () => {
+    if (!on || document.visibilityState !== 'visible') return
+    try { lock = await (navigator as any).wakeLock?.request('screen'); if (!on) lock?.release() } catch { /* sem suporte ou bateria baixa */ }
+  }
+  document.addEventListener('visibilitychange', ask)
+  void ask()
+  return () => { on = false; document.removeEventListener('visibilitychange', ask); lock?.release?.() }
+}
+
+export const canDictate = () => 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window
+export function dictate(onText: (t: string) => void, onEnd: (ok: boolean) => void): void {
+  const R = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
+  const r = new R()
+  let ok = false
+  r.lang = 'pt-BR'
+  r.onresult = (e: any) => { ok = true; onText(e.results[0][0].transcript) }
+  r.onend = () => onEnd(ok)
+  try { r.start() } catch { onEnd(false) }
+}

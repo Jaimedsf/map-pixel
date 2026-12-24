@@ -1,0 +1,32 @@
+{
+  "name": "map-pixel",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "test:e2e": "node e2e/run.mjs"
+  },
+  "dependencies": {
+    "@fontsource/comic-neue": "^5.3.1",
+    "@fontsource/jersey-15": "^5.3.1",
+    "@fontsource/rajdhani": "^5.3.1",
+    "@fontsource/share-tech-mono": "^5.3.1",
+    "@fontsource/vt323": "^5.3.1",
+    "@mapbox/maki": "^8.2.0",
+    "maplibre-gl": "^6.23.1"
+  },
+  "devDependencies": {
+    "@maplibre/maplibre-gl-style-spec": "^27.7.0",
+    "@types/node": "^26.6.12",
+    "geojson-vt": "^5.0.4",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "vt-pbf": "^3.1.3"
+  }
+}

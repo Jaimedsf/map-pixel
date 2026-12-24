@@ -1,0 +1,21 @@
+import { defineConfig } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
+
+export default defineConfig({
+  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  worker: { format: 'es' },
+  plugins: [VitePWA({
+    registerType: 'autoUpdate',
+    includeAssets: ['apple-touch-icon.png'],
+    manifest: {
+      name: 'Map Pixel', short_name: 'Map Pixel', description: 'Navegação de verdade com cara de videogame.',
+      lang: 'pt-BR', display: 'standalone', start_url: '/', background_color: '#262a25', theme_color: '#262a25',
+      icons: [
+        { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+        { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+        { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    },
+    workbox: { globPatterns: ['**/*.{js,mjs,css,html,woff2}'], maximumFileSizeToCacheInBytes: 5e6 },
+  })],
+})
