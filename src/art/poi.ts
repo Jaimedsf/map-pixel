@@ -19,7 +19,7 @@ const GROUPS: Record<IconKey, string[]> = {
   train: ['railway', 'station', 'subway_entrance', 'subway', 'halt', 'tram_stop'],
   bank: ['bank'],
   church: ['place_of_worship'],
-  star: ['attraction', 'viewpoint', 'harbor', 'aerodrome', 'theme_park', 'artwork'],
+  star: ['attraction', 'viewpoint', 'harbor', 'aerodrome', 'theme_park', 'artwork', 'beach'],
   ball: ['stadium', 'swimming', 'sports_centre', 'golf', 'pitch', 'fitness_centre'],
   pin: [],
 }

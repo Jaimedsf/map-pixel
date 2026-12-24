@@ -29,7 +29,7 @@ async function open(name, { world, gps = true, failing = false } = {}) {
   page.on('response', async (r) => { if (r.status() >= 400) console.log('resposta', name, r.status(), r.url().slice(0, 70), (await r.text().catch(() => '')).slice(0, 200)) })
   page.on('requestfailed', (r) => { if (!failing && !/ABORTED/.test(r.failure().errorText)) console.log('sem resposta', name, r.url().slice(0, 70), r.failure().errorText) })
   if (world) await page.addInitScript((w) => localStorage.setItem('mp:theme', w), world)
-  if (failing) await page.route(/photon|valhalla/, (r) => r.abort())
+  if (failing) await page.route(/nominatim|valhalla/, (r) => r.abort())
   await page.goto(URL)
   return page
 }
@@ -47,11 +47,15 @@ const flows = {
   async viagem() {
     const page = await open('viagem')
     await settle(page)
-    await page.fill('#q', 'Theatro José de Alencar')
-    await page.locator('.row, #results .note:not(:text("Procurando"))').first().waitFor()
-    assert.ok(await page.locator('.row').count(), await page.innerText('#results'))
+    await page.fill('#q', 'padaria'); await page.press('#q', 'Enter')
+    await page.locator('.row[data-i]').first().waitFor()
+    for (const t of await page.locator('.row[data-i]').allInnerTexts()) assert.doesNotMatch(t, /Índia/)
+    await shot(page, 'busca-padaria')
+    await page.fill('#q', 'Theatro José de Alencar'); await page.click('#b-find')
+    await page.locator('.row[data-i], #results .note:not(:text("Procurando"))').first().waitFor()
+    assert.ok(await page.locator('.row[data-i]').count(), await page.innerText('#results'))
     await shot(page, 'busca')
-    await page.locator('.row').first().click()
+    await page.locator('.row[data-i]').first().click()
     await page.click('#b-route')
     await page.locator('#b-go').waitFor()
     await settle(page); await shot(page, 'rota')
@@ -87,7 +91,7 @@ const flows = {
   async foraDoAr() {
     const page = await open('foraDoAr', { failing: true })
     await settle(page)
-    await page.fill('#q', 'Meireles')
+    await page.fill('#q', 'Meireles'); await page.press('#q', 'Enter')
     await page.getByText('A busca não respondeu').waitFor()
     await page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
     await page.click('#b-route')

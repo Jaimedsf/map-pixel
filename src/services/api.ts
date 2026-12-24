@@ -2,12 +2,12 @@ import type { LngLat } from '../nav/geo'
 import { decodePolyline6, distance } from '../nav/geo'
 import { parseValhalla, type Route } from '../nav/route'
 
-const PHOTON = 'https://photon.komoot.io'
+const NOMINATIM = 'https://nominatim.openstreetmap.org'
 const VALHALLA = 'https://valhalla1.openstreetmap.de'
 
 export interface Place { name: string; detail: string; at: LngLat; cls?: string }
 
-const RETRY_MS = 600
+const RETRY_MS = 1100
 
 /** Uma queda de sinal ou erro do servidor ganha uma segunda chance; pedido recusado (4xx), não. */
 export async function json(url: string, init: RequestInit = {}, signal?: AbortSignal): Promise<any> {
@@ -24,26 +24,66 @@ export async function json(url: string, init: RequestInit = {}, signal?: AbortSi
   }
 }
 
-export function parsePlaces(data: any): Place[] {
-  return (data?.features ?? []).map((f: any): Place => {
-    const p = f.properties
-    const street = [p.street, p.housenumber].filter(Boolean).join(', ')
-    const name = p.name || street || p.city || 'Lugar sem nome'
-    const detail = [street, p.district, p.city, p.state].filter((v, i, a) => v && v !== name && a.indexOf(v) === i).slice(0, 3).join(' · ')
-    return { name, detail, at: f.geometry.coordinates, cls: p.osm_value }
+interface Found extends Place { importance: number }
+
+export function parsePlace(x: any): Found {
+  const a = x.address ?? {}
+  const street = a.road ? [a.road, a.house_number].filter(Boolean).join(', ') : ''
+  const city = a.city ?? a.town ?? a.village ?? a.municipality
+  const name = x.name || street || a.suburb || city || 'Ponto no mapa'
+  const detail = [street, a.suburb, city, a.state, a.country]
+    .filter((v, i, all) => v && v !== name && v !== a.road && all.indexOf(v) === i).slice(0, 3).join(' · ')
+  return { name, detail, at: [Number(x.lon), Number(x.lat)], cls: x.type, importance: x.importance ?? 0 }
+}
+
+type Box = [west: number, south: number, east: number, north: number]
+const inside = ([x, y]: LngLat, b: Box) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]
+const around = ([x, y]: LngLat, d = 0.25): Box => [x - d, y - d, x + d, y + d]
+
+/** Junta as buscas geral e local: primeiro o que é muito conhecido, depois o que está perto. */
+export function rank(general: Found[], local: Found[], box: Box): Place[] {
+  const near = [...general.filter((p) => inside(p.at, box)), ...local]
+  const famous = general.filter((p) => !inside(p.at, box) && p.importance >= 0.4)
+  const out: Place[] = []
+  for (const { importance: _, ...p } of near.length ? [...famous, ...near] : general)
+    if (!out.some((q) => q.name === p.name && (q.detail === p.detail || distance(q.at, p.at) < 400))) out.push(p)
+  return out.slice(0, 8)
+}
+
+// Regras do Nominatim: no máximo um pedido por segundo, sem busca a cada letra e com reaproveitamento.
+const cache = new Map<string, any>()
+let queue: Promise<unknown> = Promise.resolve()
+function nominatim(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<any> {
+  const url = `${NOMINATIM}/${path}?${new URLSearchParams({ format: 'jsonv2', addressdetails: '1', 'accept-language': 'pt-BR', ...params })}`
+  if (cache.has(url)) return Promise.resolve(cache.get(url))
+  const job = queue.then(async () => {
+    signal?.throwIfAborted()
+    const data = await json(url, {}, signal)
+    cache.set(url, data)
+    return data
   })
+  const pause = () => new Promise((r) => setTimeout(r, 1100))
+  queue = job.then(pause, () => (signal?.aborted ? undefined : pause()))
+  return job
 }
 
 export async function search(q: string, near: LngLat, signal?: AbortSignal): Promise<Place[]> {
-  const params = new URLSearchParams({ q, lon: near[0].toFixed(3), lat: near[1].toFixed(3), limit: '8' })
-  return parsePlaces(await json(`${PHOTON}/api?${params}`, {}, signal))
+  const box = around([Number(near[0].toFixed(2)), Number(near[1].toFixed(2))])
+  const params = { q, limit: '10', viewbox: box.map((v) => v.toFixed(2)).join(',') }
+  const general = (await nominatim('search', params, signal)).map(parsePlace) as Found[]
+  let local: Found[] = []
+  if (general.filter((p) => inside(p.at, box)).length < 3 && !(general[0]?.importance >= 0.4))
+    local = (await nominatim('search', { ...params, bounded: '1' }, signal)).map(parsePlace)
+  return rank(general, local, box)
 }
 
 export async function placeAt(at: LngLat): Promise<Place> {
   const pin: Place = { name: 'Ponto no mapa', detail: `${at[1].toFixed(5)}, ${at[0].toFixed(5)}`, at }
   try {
-    const [p] = parsePlaces(await json(`${PHOTON}/reverse?lon=${at[0]}&lat=${at[1]}&limit=1`))
-    return p ? { ...p, at } : pin
+    const x = await nominatim('reverse', { lon: at[0].toFixed(5), lat: at[1].toFixed(5), zoom: '18' })
+    if (x.error) return pin
+    const { importance: _, ...p } = parsePlace(x)
+    return { ...p, at }
   } catch { return pin }
 }
 

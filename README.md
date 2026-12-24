@@ -19,7 +19,7 @@ Adicionar à Tela de Início.
 | Uso | Serviço | Observação |
 | --- | --- | --- |
 | Mapa | OpenFreeMap | dados © OpenStreetMap, esquema OpenMapTiles |
-| Busca | Photon (komoot) | servidor público, uso moderado |
+| Busca | Nominatim (OpenStreetMap) | até 1 pedido por segundo no total, sem busca a cada letra |
 | Rotas e limites | Valhalla (FOSSGIS) | servidor público, uso moderado |
 
 Antes de um lançamento comercial, troque busca e rotas por um plano pago ou servidor próprio

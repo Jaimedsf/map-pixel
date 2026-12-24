@@ -71,7 +71,6 @@ const on = (sel: string, fn: (e: Event) => void) => $(sel).addEventListener('cli
 
 let results: Place[] = []
 let query: AbortController | undefined
-let typing = 0
 
 function home() {
   place = null; route = null; request++
@@ -86,8 +85,14 @@ function home() {
     </form>
     <div id="results"></div>`)
   const q = $<HTMLInputElement>('#q')
-  q.addEventListener('input', () => { clearTimeout(typing); typing = window.setTimeout(() => runSearch(q.value), 300) })
-  $('#find').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typing); void runSearch(q.value); q.blur() })
+  const go = () => { q.blur(); void runSearch(q.value) }
+  q.addEventListener('input', () => {
+    query?.abort()
+    const text = q.value.trim()
+    $('#results').innerHTML = text.length < 2 ? '' : `<button class="row" id="b-find"><span class="ico">${UI.search}</span><span><b>Buscar “${esc(text)}”</b></span></button>`
+    if (text.length > 1) on('#b-find', go)
+  })
+  $('#find').addEventListener('submit', (e) => { e.preventDefault(); go() })
   on('#b-set', settings)
   if (canDictate()) on('#b-mic', () => {
     $('#b-mic').classList.add('live')
@@ -102,7 +107,7 @@ async function runSearch(text: string) {
   const q = text.trim()
   if (q.length < 2) { box.innerHTML = ''; return }
   const mine = (query = new AbortController())
-  if (!box.innerHTML) box.innerHTML = '<p class="note">Procurando…</p>'
+  box.innerHTML = '<p class="note">Procurando…</p>'
   try {
     const found = await search(q, me?.at ?? view.center, mine.signal)
     if (mine.signal.aborted) return
@@ -285,7 +290,7 @@ function settings() {
   panel('settings', `<header><div><h2>Seu copiloto</h2></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>
     <div class="pilots">${COPILOTS.map((c) => `<button data-c="${c.id}" aria-pressed="${c === copilot}">${copilotFace(c.id)}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`).join('')}</div>
     <label class="switch"><span>Falar instruções</span><input id="s-voice" type="checkbox" ${voice ? 'checked' : ''}></label>
-    <p class="note">Mapa © OpenStreetMap, OpenMapTiles e OpenFreeMap. Busca por Photon. Rotas por Valhalla (FOSSGIS). Para buscar ou traçar rotas, os pontos escolhidos e sua posição são enviados a esses serviços.</p>`)
+    <p class="note">Mapa © OpenStreetMap, OpenMapTiles e OpenFreeMap. Busca por Nominatim. Rotas por Valhalla (FOSSGIS). Para buscar ou traçar rotas, os pontos escolhidos e sua posição são enviados a esses serviços.</p>`)
   on('#b-x', back)
   $<HTMLInputElement>('#s-voice').addEventListener('change', (e) => { voice = (e.target as HTMLInputElement).checked; store.set('voice', voice ? 'on' : 'off'); if (!voice) hush() })
   sheet.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => b.addEventListener('click', () => {

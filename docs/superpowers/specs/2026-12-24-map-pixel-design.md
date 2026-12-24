@@ -19,5 +19,5 @@ de uso; lançamento comercial exige plano pago ou servidor próprio.
 
 ## Como (decisões do construtor)
 - Vite, TypeScript, MapLibre GL, sem framework de interface.
-- Mapa: OpenFreeMap (esquema OpenMapTiles). Busca: Photon. Rotas e limites de velocidade: Valhalla (FOSSGIS).
+- Mapa: OpenFreeMap (esquema OpenMapTiles). Busca: Nominatim, só ao confirmar (o Photon recusou os pedidos do app). Rotas e limites de velocidade: Valhalla (FOSSGIS).
 - Texturas e ícones de pixel gerados por código; ícones dos demais mundos: Maki (CC0); fontes: Fontsource (OFL).

@@ -4,7 +4,7 @@ import { buildStyle, textures } from '../src/map/style'
 import { THEMES } from '../src/themes'
 import { cells } from '../src/art/textures'
 import { PALETTE, PIXEL_ICONS, PIXEL_POINTER, SHIP_POINTER } from '../src/art/pixelIcons'
-import { limitAt, parseLimits, parsePlaces } from '../src/services/api'
+import { limitAt, parseLimits } from '../src/services/api'
 
 describe.each(THEMES)('mundo $name', (t) => {
   it('gera um estilo válido', () => expect(validateStyleMin(buildStyle(t) as any)).toEqual([]))
@@ -20,16 +20,6 @@ it('ícones de pixel são 12x12 e só usam cores da paleta', () => {
     expect(g).toHaveLength(12)
     for (const row of g) { expect(row).toHaveLength(12); for (const c of row) if (c !== '.') expect(PALETTE).toHaveProperty(c) }
   }
-})
-
-it('monta nome e endereço sem repetir', () => {
-  const [a, b] = parsePlaces({ features: [
-    { properties: { name: 'MASP', street: 'Avenida Paulista', housenumber: '1578', city: 'São Paulo', state: 'São Paulo', osm_value: 'museum' }, geometry: { coordinates: [1, 2] } },
-    { properties: { street: 'Rua A', city: 'Santos' }, geometry: { coordinates: [1, 2] } },
-  ] })
-  expect(a).toEqual({ name: 'MASP', detail: 'Avenida Paulista, 1578 · São Paulo', at: [1, 2], cls: 'museum' })
-  expect(b).toMatchObject({ name: 'Rua A', detail: 'Santos' })
-  expect(parsePlaces({})).toEqual([])
 })
 
 it('acha o limite do trecho e aceita trechos sem dado', () => {
