@@ -19,6 +19,6 @@ export default defineConfig({
         { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
       ],
     },
-    workbox: { globPatterns: ['**/*.{js,mjs,css,html,woff2}'], maximumFileSizeToCacheInBytes: 5e6 },
+    workbox: { globPatterns: ['**/*.{js,mjs,css,html,woff2}', 'radares.json'], maximumFileSizeToCacheInBytes: 5e6 },
   })],
 })

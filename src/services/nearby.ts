@@ -1,9 +1,9 @@
 import { VectorTile } from '@mapbox/vector-tile'
 import { PbfReader } from 'pbf'
-import { TILES } from '../map/style'
 import { distance, type LngLat } from '../nav/geo'
 import { AddressBook, splitNumber } from './addresses'
 import type { Place } from './api'
+import { pool, tile, tileOf } from './tiles'
 
 /** Índice local de lugares e ruas, montado com os blocos do próprio mapa. Nada do que é digitado sai do celular. */
 export interface Entry { name: string; words: string[]; at: LngLat[]; cls?: string; kind: 'poi' | 'street' | 'place' }
@@ -60,11 +60,6 @@ function ranked(entries: Iterable<Entry>, text: string, me: LngLat) {
   return found.sort((a, b) => b.score - a.score || a.d - b.d)
 }
 
-export const tileOf = ([lon, lat]: LngLat, z = Z): [number, number] => {
-  const n = 2 ** z, r = (lat * Math.PI) / 180
-  return [Math.floor(((lon + 180) / 360) * n), Math.floor(((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2) * n)]
-}
-
 /** Lugares de mesmo nome (redes de lojas) ficam separados; trechos da mesma rua ficam juntos. */
 export function addTo(index: Map<string, Entry>, kind: Entry['kind'], name: string, at: LngLat, cls?: string) {
   const key = kind === 'poi' ? `${name}|${at[0].toFixed(3)}|${at[1].toFixed(3)}` : `${kind}|${name}`
@@ -97,26 +92,21 @@ export function readTile(data: ArrayBuffer, x: number, y: number, index: Map<str
 export const book = new AddressBook()
 const index = new Map<string, Entry>()
 const loaded = new Set<string>()
-let template: Promise<string> | undefined
 
 export const entries = () => index.values()
 
-/** Baixa os blocos em volta, do centro para fora. Avisa a cada anel pronto. */
-export async function loadNearby([lon, lat]: LngLat, onRing: () => void): Promise<void> {
-  template ??= fetch(TILES).then((r) => r.json()).then((j) => j.tiles[0] as string)
-  template.catch(() => { template = undefined })
-  const url = await template, [cx, cy] = tileOf([lon, lat])
+/** Lê os blocos em volta (do aparelho, se já guardados), do centro para fora. Avisa a cada anel pronto. */
+export async function loadNearby(at: LngLat, onRing: () => void): Promise<void> {
+  const [cx, cy] = tileOf(at)
   for (let ring = 0; ring <= RINGS; ring++) {
-    const jobs: Promise<void>[] = []
+    const list: [number, number][] = []
     for (let dx = -ring; dx <= ring; dx++) for (let dy = -ring; dy <= ring; dy++) {
       const x = cx + dx, y = cy + dy, key = `${x}/${y}`
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring || loaded.has(key)) continue
       loaded.add(key)
-      jobs.push(fetch(url.replace('{z}', String(Z)).replace('{x}', String(x)).replace('{y}', String(y)))
-        .then(async (r) => { if (r.ok) readTile(await r.arrayBuffer(), x, y, index); else if (r.status !== 404) loaded.delete(key) })
-        .catch(() => { loaded.delete(key) }))
+      list.push([x, y])
     }
-    await Promise.all(jobs)
-    if (jobs.length) { book.refresh(); onRing() }
+    await pool(list, async ([x, y]) => { try { readTile(await tile([Z, x, y]), x, y, index) } catch { loaded.delete(`${x}/${y}`) } })
+    if (list.length) { book.refresh(); onRing() }
   }
 }

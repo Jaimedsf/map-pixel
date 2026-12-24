@@ -30,6 +30,7 @@ export const PIXEL_ICONS = {
 
 export type IconKey = keyof typeof PIXEL_ICONS
 
+export const RADAR_ICON = ['............', '.YYYYYYYYYY.', '.YKKKKYYRYY.', '.YKCCKYYYYY.', '.YKCWKYYYYY.', '.YKKKKYYYYY.', '.yyyyyyyyyy.', '.....SS.....', '.....Ss.....', '.....Ss.....', '.....Ss.....', '....SSss....']
 export const PIXEL_POINTER = ['.....WW.....', '....WWWW....', '...WWWWWW...', '..WWWWWWWW..', '..WWWWWWWW..', '.WWWWWWWWWW.', '.WWWWWWWWWW.', '.WWWWWWWWWW.', '.WWWWWWWWWW.', '.wwwwwwwwww.', '..wwwwwwww..', '............']
 export const SHIP_POINTER = ['.....RR.....', '.....WW.....', '....WWWW....', '....WCCW....', '....WCCW....', '.R..WWWW..R.', '.W.WWWWWW.W.', '.WWWWRRWWWW.', 'WWWWWRRWWWWW', 'WwwWWWWWWwwW', 'R..wSwwSw..R', '....OY.YO...']
 

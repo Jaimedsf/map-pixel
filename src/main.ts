@@ -1,12 +1,12 @@
 import './style.css'
 import { badgeSvg } from './art/badges'
-import { pixelSvg, PIXEL_ICONS, type IconKey } from './art/pixelIcons'
+import { pixelSvg, PIXEL_ICONS, RADAR_ICON, type IconKey } from './art/pixelIcons'
 import { iconFor } from './art/poi'
 import { pointersOf } from './art/pointers'
 import { UI, turnIcon } from './app/icons'
 import { MapView } from './app/mapview'
 import { copilotFace, worldPreview } from './app/previews'
-import { Announcer, COPILOTS } from './nav/copilots'
+import { Announcer, COPILOTS, spokenDistance } from './nav/copilots'
 import { formatClock, formatDistance, formatDuration } from './nav/format'
 import { distance, type LngLat } from './nav/geo'
 import { Tracker, usable, type Fix } from './nav/progress'
@@ -14,6 +14,9 @@ import type { Route } from './nav/route'
 import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit, findHouse } from './services/api'
 import { book, entries, loadNearby, suggest } from './services/nearby'
 import { canDictate, dictate, hush, keepAwake, RATES, simulate, speak, speaking, watchCompass, watchLocation } from './services/device'
+import { loadRadars, radarAhead, radarsAlong, type RadarOnRoute } from './services/radars'
+import { endTrip, openTrip, savedRoute, saveRoute, startTrip } from './services/saved'
+import { forget, keep, persist, tilesAlong, tilesAround, usage, type Progress } from './services/tiles'
 import { THEMES, themeById } from './themes'
 
 const store = {
@@ -26,10 +29,11 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 let theme = themeById(store.get('theme'))
 let copilot = COPILOTS.find((c) => c.id === store.get('copilot')) ?? COPILOTS[0]
 let voice = store.get('voice') !== 'off'
+let warnRadars = store.get('radares') !== 'off'
 
 $('#ui').innerHTML = `
   <section id="turn" class="card" aria-live="polite" hidden></section>
-  <div id="speed" hidden><div id="limit" hidden></div><div id="kmh"></div></div>
+  <div id="speed" hidden><div id="radar" class="card" hidden></div><div id="limit" hidden></div><div id="kmh"></div></div>
   <div id="tools" class="card">
     <button id="b-worlds" aria-label="Trocar de mundo">${UI.layers}</button>
     <button id="b-locate" aria-label="Minha localização">${UI.locate}</button>
@@ -112,6 +116,7 @@ function showRecents() {
 function home() {
   place = null; route = null; request++
   query?.abort()
+  stopKeeping()
   view.setLine([]); view.setFlag(null)
   panel('home', `
     <form id="find" role="search">
@@ -180,6 +185,7 @@ let request = 0
 
 function choose(p: Place, busy?: string) {
   if (!place) origin = view.center
+  stopKeeping()
   place = p; route = null; request++
   view.setFlag(p.at); view.setLine([]); view.show(p.at)
   placeCard(busy)
@@ -199,18 +205,27 @@ async function plan() {
   const gps = me
   placeCard('Calculando rota…')
   try {
-    const r = await getRoute(gps?.at ?? origin, place.at)
+    const from = gps?.at ?? origin
+    let r: Route, limits: SpeedLimit[] = []
+    try { r = await getRoute(from, place.at); if (id === request) saveRoute(place.at, r) } catch (e) {
+      const old = id === request && savedRoute(place.at, from)
+      if (!old) throw e
+      r = old.route; limits = old.limits
+      toast('Sem resposta do serviço de rotas: usando a rota salva neste aparelho.')
+    }
     if (id !== request) return
-    route = r
+    route = r; knownLimits = limits
     remember(place)
     view.setLine(r.coords)
     panel('plan', `${placeHead()}
       <div class="stats"><div><b>${formatDuration(r.duration)}</b><small>tempo</small></div><div><b>${formatDistance(r.length)}</b><small>distância</small></div><div><b>${formatClock(new Date(Date.now() + r.duration * 1000))}</b><small>chegada</small></div></div>
       ${gps ? '' : '<p class="note">Sem sua localização: a rota sai do centro do mapa. Você pode simular.</p>'}
+      <p class="note" id="trip" role="status"><span id="t-map"></span><span id="t-radar"></span></p>
       <div class="pair">${gps ? '<button id="b-go" class="main">Iniciar</button>' : ''}<button id="b-sim" class="${gps ? 'alt' : 'main'}">Simular</button></div>`)
     on('#b-x', home)
     if (gps) on('#b-go', () => navigate(false))
     on('#b-sim', () => navigate(true))
+    prepare(r)
     view.fit(r.coords, sheet.offsetHeight + 60)
   } catch (e) {
     if (id !== request) return
@@ -219,22 +234,39 @@ async function plan() {
   }
 }
 
+/** Antes de sair: guarda o mapa do caminho e do destino e acha os radares da rota. */
+let stopKeeping = () => {}
+let knownLimits: SpeedLimit[] = []
+function prepare(r: Route) {
+  stopKeeping()
+  persist()
+  const show = (id: string, text: string) => { const el = document.querySelector(id); if (el) el.textContent = text }
+  stopKeeping = keep(tilesAlong(r.coords), (p) => show('#t-map', keepText(p)))
+  onRoute = []
+  loadRadars().then(({ radars }) => {
+    if (route !== r) return
+    onRoute = radarsAlong(r, radars)
+    show('#t-radar', ` ${onRoute.length === 1 ? '1 radar' : `${onRoute.length || 'Nenhum'} radar${onRoute.length ? 'es' : ''}`} no caminho${onRoute.length ? '' : ' na nossa lista'}.`)
+  }).catch(() => {})
+}
+const keepText = (p: Progress) => p.complete ? 'Mapa do caminho salvo.' : p.waiting ? 'Mapa salvo em parte. Continuo quando a internet voltar.' : `Salvando o mapa do caminho… ${Math.floor((p.done / p.total) * 100)}%`
+
 // ---------- navegação ----------
-interface Nav { route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; rate: number; stop: () => void; rerouting: boolean; retryAt: number; seen: number; lost: boolean }
+let onRoute: RadarOnRoute[] = []
+interface Nav { radars: RadarOnRoute[]; warned: RadarOnRoute | null; route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; rate: number; stop: () => void; rerouting: boolean; retryAt: number; seen: number; lost: boolean }
 let nav: Nav | null = null
 let cooldown = 0
 
-const say = (t: string) => { if (voice) speak(t, copilot) }
+const say = (t: string, wait = false) => { if (voice) speak(t, copilot, wait) }
 
 function loadLimits(n: Nav, r: Route) {
-  n.limits = []
-  getLimits(r).then((l) => { if (n.route === r) n.limits = l }).catch(() => {})
+  getLimits(r).then((l) => { if (n.route === r) { n.limits = l; if (place) saveRoute(place.at, r, l) } }).catch(() => {})
 }
 
 function navigate(simulated: boolean) {
   if (!route || !place) return
   const wake = keepAwake()
-  const n: Nav = (nav = { route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: [], simulated, rate: 1, rerouting: false, retryAt: 0, seen: Date.now(), lost: false, stop: wake })
+  const n: Nav = (nav = { radars: onRoute, warned: null, route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: knownLimits, simulated, rate: 1, rerouting: false, retryAt: 0, seen: Date.now(), lost: false, stop: wake })
   loadLimits(n, route)
   document.body.classList.add('nav')
   document.body.classList.toggle('simulated', simulated)
@@ -250,6 +282,7 @@ function navigate(simulated: boolean) {
     $('#b-voice').setAttribute('aria-pressed', String(voice))
   })
   say(copilot.hello)
+  if (!simulated) startTrip(place)
   if (simulated) {
     const sim = simulate(route, navFix)
     n.stop = () => { sim.stop(); view.pace = 1; wake() }
@@ -291,16 +324,30 @@ function navFix(fix: Fix) {
   $('#kmh').classList.toggle('over', max !== null && kmh > max)
   $('#limit').hidden = max === null
   $('#limit').textContent = String(max ?? '')
+  if (!p.offRoute) warnRadar(n, p.along, speed)
   if (!n.rerouting && !p.offRoute) { const line = n.announcer.next(p, speed, n.rate); if (line && !(n.rate > 1 && speaking())) say(line) }
+}
+
+function warnRadar(n: Nav, along: number, speed: number) {
+  const r = warnRadars ? radarAhead(n.radars, along, speed) : null
+  $('#radar').hidden = !r
+  if (!r) return
+  $('#radar').innerHTML = `${pixelSvg(RADAR_ICON)}<b>${formatDistance(r.along - along)}</b>`
+  if (r === n.warned) return
+  n.warned = r
+  if (!(n.rate > 1 && speaking())) say(`Radar em ${spokenDistance(r.along - along)}.${r.kmh ? ` Limite de ${r.kmh}.` : ''}`, true)
 }
 
 async function reroute(n: Nav, fix: Fix) {
   if (n.rerouting || Date.now() < n.retryAt || !place) return
+  if (!navigator.onLine) { n.retryAt = Date.now() + 15000; toast('Sem internet para recalcular. Volte para a linha da rota, se puder.'); return }
   n.rerouting = true
   say(copilot.reroute)
   try {
     const r = await getRoute(fix.at, place.at, (fix.speed ?? 0) > 2 ? fix.heading : null)
     if (nav !== n) return
+    n.limits = []; n.radars = []
+    loadRadars().then(({ radars }) => { if (n.route === r) n.radars = radarsAlong(r, radars) }).catch(() => {})
     n.route = r; n.tracker = new Tracker(r); n.announcer = new Announcer(copilot)
     loadLimits(n, r)
   } catch {
@@ -309,6 +356,7 @@ async function reroute(n: Nav, fix: Fix) {
 }
 
 function endNav(quiet = false) {
+  endTrip()
   nav?.stop()
   if (!quiet) hush()
   const simulated = nav?.simulated
@@ -380,14 +428,37 @@ function characters() {
   }))
 }
 
+const none = () => {}
+let stopArea: () => void = none
+
 function settings() {
   panel('settings', `<header><div><h2>Seu copiloto</h2></div><button id="b-x" aria-label="Fechar">${UI.close}</button></header>
     <div class="pilots">${COPILOTS.map((c) => `<button data-c="${c.id}" aria-pressed="${c === copilot}">${copilotFace(c.id)}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`).join('')}</div>
     <button class="alt" id="b-char">Trocar personagem do mapa</button>
+    <label class="switch"><span>Avisar radares</span><input id="s-radar" type="checkbox" ${warnRadars ? 'checked' : ''}></label>
     <label class="switch"><span>Falar instruções</span><input id="s-voice" type="checkbox" ${voice ? 'checked' : ''}></label>
+    <h2>Mapa sem internet</h2>
+    <p class="note" id="s-use" role="status">O caminho de cada rota é salvo sozinho. Você também pode guardar a região onde está.</p>
+    <div class="pair"><button class="alt" id="b-area">Salvar esta região</button><button class="alt" id="b-wipe">Apagar mapas</button></div>
+    <p class="note">Radares: OpenStreetMap<span id="s-date"></span>. A lista pode estar incompleta ou desatualizada.</p>
     <p class="note">Mapa © OpenStreetMap, OpenMapTiles e OpenFreeMap. Busca por Nominatim. Rotas por Valhalla (FOSSGIS). Para buscar ou traçar rotas, os pontos escolhidos e sua posição são enviados a esses serviços.<br>Versão ${__VERSION__}</p>`)
   on('#b-x', back)
   on('#b-char', characters)
+  $<HTMLInputElement>('#s-radar').addEventListener('change', (e) => { warnRadars = (e.target as HTMLInputElement).checked; store.set('radares', warnRadars ? 'on' : 'off') })
+  const note = (t: string) => { const el = document.querySelector('#s-use'); if (el) el.textContent = t }
+  const size = async () => { const mb = (await usage()) / 1e6; return `${mb.toLocaleString('pt-BR', { maximumFractionDigits: mb < 10 ? 1 : 0 })} MB usados neste aparelho.` }
+  loadRadars().then(({ date }) => { const el = document.querySelector('#s-date'); if (el) el.textContent = `, ${date.split('-').reverse().join('/')}` }).catch(() => {})
+  void size().then((t) => { if (stopArea === none) note(`O caminho de cada rota é salvo sozinho. ${t}`) })
+  on('#b-area', () => {
+    persist()
+    stopArea()
+    // Uma cidade inteira: 15 km para cada lado.
+    stopArea = keep(tilesAround(here(), 15), (p) => {
+      if (p.complete) { stopArea = none; void size().then((t) => note(`Região salva. ${t}`)); toast('Região salva para usar sem internet.') }
+      else note(p.waiting ? 'Salvo em parte. Continuo quando a internet voltar.' : `Salvando a região… ${Math.floor((p.done / p.total) * 100)}%`)
+    })
+  })
+  on('#b-wipe', () => { stopArea(); stopArea = none; void forget().then(size).then((t) => note(`Mapas apagados. ${t}`)) })
   $<HTMLInputElement>('#s-voice').addEventListener('change', (e) => { voice = (e.target as HTMLInputElement).checked; store.set('voice', voice ? 'on' : 'off'); if (!voice) hush() })
   sheet.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => b.addEventListener('click', () => {
     copilot = COPILOTS.find((c) => c.id === b.dataset.c)!
@@ -463,3 +534,17 @@ fit()
 view.setPointer(pointer())
 home()
 locate(false)
+loadRadars().then(({ radars }) => view.setRadars(radars)).catch(() => {})
+
+// O celular pode fechar o app no meio da viagem: oferece voltar para ela.
+const open = openTrip()
+if (open) {
+  panel('resume', `<header><div><h2>Continuar a viagem?</h2><p>${esc(open.name)}</p></div></header><div class="pair"><button id="b-resume" class="main">Continuar</button><button id="b-drop" class="alt">Agora não</button></div>`)
+  on('#b-drop', () => { endTrip(); home() })
+  on('#b-resume', async () => {
+    choose(open, 'Procurando sua localização…')
+    const id = request
+    for (let i = 0; i < 40 && !me; i++) await new Promise((r) => setTimeout(r, 250))
+    if (id === request) void plan()
+  })
+}

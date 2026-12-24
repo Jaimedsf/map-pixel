@@ -15,8 +15,8 @@ const IRACEMA = { latitude: -3.7215, longitude: -38.5135, accuracy: 8 }
 const errors = []
 const tabs = {}
 
-async function open(name, { world, gps = true, failing = false } = {}) {
-  const ctx = await browser.newContext({ ...devices['iPhone 14'], defaultBrowserType: undefined, locale: 'pt-BR', serviceWorkers: 'block', ...(gps && { geolocation: IRACEMA, permissions: ['geolocation'] }) })
+async function open(name, { world, gps = true, failing = false, quiet = failing, sw = false } = {}) {
+  const ctx = await browser.newContext({ ...devices['iPhone 14'], defaultBrowserType: undefined, locale: 'pt-BR', serviceWorkers: sw ? 'allow' : 'block', ...(gps && { geolocation: IRACEMA, permissions: ['geolocation'] }) })
   tabs[name] = ctx
   const page = await ctx.newPage()
   page.setDefaultTimeout(40000)
@@ -25,9 +25,9 @@ async function open(name, { world, gps = true, failing = false } = {}) {
   await cdp.send('Network.enable')
   cdp.on('Network.responseReceivedExtraInfo', (r) => { if (r.statusCode >= 400) console.log('status', name, r.statusCode, JSON.stringify(r.headers).slice(0, 400)) })
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
-  page.on('console', (m) => { if (m.type() === 'error' && !failing && gps) errors.push(`${name}: ${m.text()}`) })
+  page.on('console', (m) => { if (m.type() === 'error' && !quiet && gps) errors.push(`${name}: ${m.text()}`) })
   page.on('response', async (r) => { if (r.status() >= 400) console.log('resposta', name, r.status(), r.url().slice(0, 70), (await r.text().catch(() => '')).slice(0, 200)) })
-  page.on('requestfailed', (r) => { if (!failing && !/ABORTED/.test(r.failure().errorText)) console.log('sem resposta', name, r.url().slice(0, 70), r.failure().errorText) })
+  page.on('requestfailed', (r) => { if (!quiet && !/ABORTED/.test(r.failure().errorText)) console.log('sem resposta', name, r.url().slice(0, 70), r.failure().errorText) })
   await page.addInitScript(() => { delete AbortSignal.any }) // iOS anterior ao 17.4
   if (world) await page.addInitScript((w) => localStorage.setItem('mp:theme', w), world)
   if (failing) await page.route(/nominatim|valhalla/, (r) => r.abort())
@@ -171,6 +171,51 @@ const flows = {
     for (const [lon, lat] of shape.slice(-6)) { await page.evaluate(([a, b]) => window.__gps(a, b), [lon, lat]); await page.evaluate(([a, b]) => { if (!document.querySelector('.done')) window.__gps(a, b) }, [lon, lat]) }
     await page.getByText('Fase concluída!').waitFor({ timeout: 3000 })
   },
+  async offline() {
+    const page = await open('offline', { quiet: true })
+    await settle(page)
+    let shape
+    page.on('response', async (r) => { if (r.url().endsWith('/route') && r.ok()) shape = decode((await r.json()).trip.legs[0].shape) })
+    const drop = () => page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
+    await drop(); await page.click('#b-route'); await page.locator('#b-go').waitFor()
+    const spot = shape[Math.floor(shape.length / 3)]
+    await page.route('**/radares.json', (r) => r.fulfill({ json: { data: '2026-12-21', radares: [[...spot, 50], [-46.6, -23.5, 40]] } }))
+    await page.reload(); await settle(page)
+    await drop(); await page.click('#b-route')
+    await page.getByText('Mapa do caminho salvo.').waitFor({ timeout: 30000 })
+    assert.match(await page.innerText('#t-radar'), /1 radar no caminho/)
+    await shot(page, 'caminho-salvo')
+    // Sem internet: mapa, rota, radar e nova consulta da mesma rota continuam funcionando.
+    await page.context().setOffline(true)
+    await page.click('#b-sim'); await page.click('[data-r="4"]')
+    await page.locator('#radar:not([hidden])').waitFor({ timeout: 40000 })
+    await page.waitForTimeout(700); await shot(page, 'radar')
+    const plate = await page.locator('#radar').boundingBox(), kmh = await page.locator('#kmh').boundingBox()
+    assert.ok(plate.y + plate.height <= kmh.y, 'radar cobre o velocímetro')
+    assert.ok(await page.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['road-minor', 'road-major'] }).length) > 3, 'mapa vazio sem internet')
+    await page.click('#b-end'); await drop(); await page.click('#b-route')
+    await page.getByText('usando a rota salva').waitFor()
+    await page.click('#b-go'); await page.locator('#n-dist:not(:empty)').waitFor()
+    // O app fechou no meio da viagem: ao reabrir, oferece continuar.
+    await page.context().setOffline(false)
+    await page.reload(); await page.getByText('Continuar a viagem?').waitFor()
+    await page.click('#b-resume'); await page.locator('#b-go').waitFor()
+  },
+  async reabrirSemRede() {
+    const page = await open('reabrirSemRede', { quiet: true, sw: true })
+    await settle(page)
+    await page.evaluate(() => navigator.serviceWorker.ready); await page.waitForTimeout(1500)
+    await page.click('#b-set'); await page.click('#b-area')
+    await page.getByText(/Região salva\. .*MB/).waitFor({ timeout: 60000 })
+    console.log('     ', await page.innerText('#s-use'))
+    await page.locator('#b-area').scrollIntoViewIfNeeded(); await shot(page, 'mapa-sem-internet')
+    await page.context().setOffline(true)
+    await page.reload(); await settle(page)
+    // Outro bairro, nunca aberto antes.
+    await page.evaluate(() => window.__map.jumpTo({ center: [-38.4870, -3.7900], zoom: 16 })); await settle(page)
+    assert.ok(await page.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['building'] }).length) > 20)
+    await page.click('#q'); await page.keyboard.type('beira mar'); await page.locator('.row[data-i]').first().waitFor()
+  },
   async checkup() {
     const page = await open('checkup')
     await settle(page)
@@ -228,7 +273,7 @@ let failed = 0
 // Dois por vez: o mapa é desenhado pela CPU e mais que isso falseia os tempos.
 await Promise.all([0, 1].map(async () => {
   for (let n; (n = names.shift()); ) {
-    try { await flows[n](); console.log('ok   ', n) } catch (e) { failed++; console.log('FALHA', n, '-', e.message.split('\n').slice(0, 3).join(' ')) }
+    try { await flows[n](); console.log('ok   ', n) } catch (e) { console.log(e.stack.split('\n').filter((l) => l.includes('run.mjs')).slice(0, 2).join(' ')); await tabs[n.replace('mundo-', '')]?.pages()[0]?.screenshot({ path: 'e2e/shots/falha.png' }).catch(() => {}); failed++; console.log('FALHA', n, '-', e.message.split('\n').slice(0, 3).join(' ')) }
     // Abas de mapa esquecidas acumulam conexões e derrubam os testes seguintes.
     await tabs[n.replace('mundo-', '')]?.close()
   }

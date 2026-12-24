@@ -1,9 +1,9 @@
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl'
 import type { Texture } from '../art/textures'
 import { iconExpression, POI_CLASSES } from '../art/poi'
+import { MAX_ZOOM } from '../services/tiles'
 import type { Theme } from '../themes'
 
-export const TILES = 'https://tiles.openfreemap.org/planet'
 export const POI_LAYERS = ['poi']
 
 const FILLS = ['land', 'grass', 'wood', 'sand', 'water'] as const
@@ -99,13 +99,17 @@ export function buildStyle(t: Theme): StyleSpecification {
     filter: ['all', isClass(POI_CLASSES), ['has', 'name'], ['<=', ['get', 'rank'], ['step', ['zoom'], 6, 15.5, 14, 16.5, 40, 17.5, 9999]]],
     layout: { ...text, 'icon-image': iconExpression(`${t.id}/`), 'icon-padding': 6, 'text-field': name, 'text-size': t.font.size - 0.5, 'text-anchor': 'top', 'text-offset': [0, 1.05], 'text-max-width': 8, 'text-optional': true, 'symbol-sort-key': ['get', 'rank'] },
     paint: halo(t.label.text) })
+  add({ id: 'radares', type: 'symbol', source: 'radares', minzoom: 12.5,
+    layout: { ...text, 'icon-image': `${t.id}/radar`, 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 12.5, 0.6, 16, 1], 'text-field': ['step', ['zoom'], '', 15, ['get', 'kmh']], 'text-size': t.font.size, 'text-anchor': 'top', 'text-offset': [0, 1.05], 'text-optional': true },
+    paint: halo(t.label.text) })
   add({ id: 'place', type: 'symbol', source, 'source-layer': 'place', maxzoom: 15.5, filter: isClass(['city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood', 'country', 'state']),
     layout: { ...text, 'text-field': name, 'text-size': ['match', ['get', 'class'], ['city', 'country'], t.font.size + 8, ['town', 'state'], t.font.size + 4, t.font.size + 1], 'text-max-width': 7, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] }, paint: halo(t.label.place, 1.8) })
 
   return {
     version: 8,
     sources: {
-      [source]: { type: 'vector', url: TILES, attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap</a>' },
+      [source]: { type: 'vector', tiles: ['mapa://{z}/{x}/{y}'], maxzoom: MAX_ZOOM, attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap</a>' },
+      radares: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       rota: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     layers,

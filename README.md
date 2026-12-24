@@ -19,6 +19,9 @@ instalada no celular como um app.
 - **Três copilotos:** Bia Bloco, Capitão Maré e Unidade 7 falam as instruções em português.
 - **Busca com sugestões:** ruas, lugares e endereços com número aparecem enquanto você digita,
   com a distância de cada um.
+- **Radares fixos:** aparecem no mapa e o copiloto avisa antes de cada um no seu caminho.
+- **Funciona sem internet:** ao traçar a rota, o app salva o mapa do caminho e do destino. Também dá
+  para salvar a região inteira nos ajustes.
 - **Últimos destinos:** ficam guardados só no seu aparelho e podem ser apagados.
 - **Simulação:** percorre a rota sem sair de casa, em 1x, 4x, 8x ou 16x.
 
@@ -35,6 +38,7 @@ instalada no celular como um app.
 | Trocar de mundo | botão de camadas; durante a viagem, cada toque passa para o próximo |
 | Trocar de personagem | toque no seu personagem no mapa |
 | Trocar de copiloto ou desligar a voz | botão de ajustes, na barra de busca |
+| Salvar a região ou apagar mapas salvos | botão de ajustes → Mapa sem internet |
 | Voltar a câmera para você | botão da setinha |
 
 Se estiver dirigindo, configure tudo antes de sair e siga sempre a sinalização da via.
@@ -49,6 +53,13 @@ Se estiver dirigindo, configure tudo antes de sair e siga sempre a sinalização
 <img src="docs/fotos/mundo-velocidade.webp" width="200" alt="Mundo Velocidade">
 <img src="docs/fotos/mundo-arcade.webp" width="200" alt="Mundo Arcade">
 <img src="docs/fotos/mundo-cyber.webp" width="200" alt="Mundo Cidade Cyber">
+
+### Viagem, radares e mapa salvo
+
+<img src="docs/fotos/caminho-salvo.webp" width="200" alt="Rota com o mapa do caminho salvo">
+<img src="docs/fotos/radar.webp" width="200" alt="Aviso de radar durante a simulação">
+
+O radar destas fotos é um exemplo de teste, não um equipamento real.
 
 ### Busca, destinos e copilotos
 
@@ -88,7 +99,11 @@ O que entra no `main` é publicado automaticamente pela Vercel.
 | --- | --- | --- |
 | Mapa | OpenFreeMap | dados © OpenStreetMap, esquema OpenMapTiles |
 | Busca | Nominatim (OpenStreetMap) | até 1 pedido por segundo no total, sem busca a cada letra |
+| Radares | OpenStreetMap | lista do Brasil em `public/radares.json`, renovada toda semana por `.github/workflows/radares.yml` |
 | Rotas e limites | Valhalla (FOSSGIS) | servidor público, uso moderado |
+
+Os downloads do mapa seguem as regras do OpenFreeMap: iniciados pela pessoa, até 3.000 blocos e 48 MB,
+com no máximo 4 pedidos simultâneos (`src/services/tiles.ts`).
 
 Antes de um lançamento comercial, troque busca e rotas por um plano pago ou servidor próprio
 (endereços em `src/services/api.ts`). Fontes: OFL. Ícones Maki: CC0. Ícones de pixel: próprios.
@@ -99,5 +114,7 @@ em um endereço com número, para confirmar a posição da casa (`findHouse`).
 
 ## Limites conhecidos
 
-Sem CarPlay, trânsito ao vivo ou mapas offline. A navegação para se a tela apagar. O limite de
+Sem CarPlay ou trânsito ao vivo. Sem internet, valem os mapas e as últimas 5 rotas salvas; uma rota
+nova ou o recálculo precisam de conexão. Radares vêm do OpenStreetMap: podem faltar, ter mudado de
+lugar ou valer para o outro sentido da via. A navegação para se a tela apagar. O limite de
 velocidade só aparece onde o OpenStreetMap tem o dado: siga sempre a sinalização da via.

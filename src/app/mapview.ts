@@ -1,16 +1,20 @@
-import { AttributionControl, Map as GLMap, Marker, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
+import { addProtocol, AttributionControl, Map as GLMap, Marker, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { drawBadge } from '../art/badges'
-import { drawPixelIcon, pixelSvg, PIXEL_ICONS, type IconKey } from '../art/pixelIcons'
+import { drawPixelIcon, pixelSvg, PIXEL_ICONS, RADAR_ICON, type IconKey } from '../art/pixelIcons'
 import { drawTexture } from '../art/textures'
 import { buildStyle, POI_LAYERS, textures } from '../map/style'
 import type { PointerOption } from '../art/pointers'
 import { distance, lerp, turn, type LngLat } from '../nav/geo'
 import type { Place } from '../services/api'
+import type { Radar } from '../services/radars'
+import { tile, type Tile } from '../services/tiles'
 import type { Theme } from '../themes'
 
 setWorkerUrl(workerUrl)
+// O mapa pede os blocos ao app, que devolve os guardados ou baixa.
+addProtocol('mapa', async ({ url }, stop) => ({ data: await tile(url.slice(7).split('/').map(Number) as Tile, stop.signal) }))
 
 type Mode = 'free' | 'follow' | 'nav'
 
@@ -27,6 +31,7 @@ export class MapView {
   private me: Marker
   private flag: Marker
   private line: LngLat[] = []
+  private radars: Radar[] = []
   private target: { at: LngLat; heading: number } | null = null
   private shown: { at: LngLat; heading: number } | null = null
   private last = 0
@@ -39,6 +44,9 @@ export class MapView {
     this.map = new GLMap({ container: el, center, zoom, style: { version: 8, sources: {}, layers: [] }, attributionControl: false, maxPitch: 65, fadeDuration: 150 })
     this.map.addControl(new AttributionControl({ compact: true }), 'top-left')
     this.map.on('style.load', () => this.dress())
+    this.map.on('error', (e) => { if (navigator.onLine && (e.error as Error | undefined)?.name !== 'AbortError') console.error(e.error?.message ?? 'erro no mapa') })
+    // Trechos que falharam sem internet voltam a ser pedidos.
+    addEventListener('online', () => { if (this.map.getSource('mapa')) this.map.refreshTiles('mapa') })
     const div = (cls: string) => Object.assign(document.createElement('div'), { className: cls })
     this.me = new Marker({ element: div('pointer'), rotationAlignment: 'map', pitchAlignment: 'map' })
     const mine = this.me.getElement()
@@ -94,7 +102,15 @@ export class MapView {
     for (const key of Object.keys(PIXEL_ICONS) as IconKey[])
       put(`${t.id}/${key}`, t.icons === 'pixel' ? drawPixelIcon(PIXEL_ICONS[key], 4, t.iconOutline) : drawBadge(key, t.icons, 3), t.icons === 'pixel' ? 2 : 3)
     put(`${t.id}/arrow`, arrow(t.road.arrow), 2)
+    put(`${t.id}/radar`, drawPixelIcon(RADAR_ICON, 4, t.iconOutline), 2)
     this.setLine(this.line)
+    this.setRadars(this.radars)
+  }
+
+  setRadars(list: Radar[]) {
+    this.radars = list
+    const src = this.map.getSource('radares') as GeoJSONSource | undefined
+    if (list.length) src?.setData({ type: 'FeatureCollection', features: list.map((r) => ({ type: 'Feature', properties: { kmh: r.kmh ? String(r.kmh) : '' }, geometry: { type: 'Point', coordinates: r.at } })) })
   }
 
   setLine(coords: LngLat[]) {

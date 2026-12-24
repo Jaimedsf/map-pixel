@@ -3,7 +3,7 @@ import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec'
 import { buildStyle, textures } from '../src/map/style'
 import { THEMES } from '../src/themes'
 import { cells } from '../src/art/textures'
-import { PALETTE, PIXEL_ICONS, PIXEL_POINTER, SHIP_POINTER } from '../src/art/pixelIcons'
+import { PALETTE, PIXEL_ICONS, PIXEL_POINTER, RADAR_ICON, SHIP_POINTER } from '../src/art/pixelIcons'
 import { PIXEL_GRIDS, pointersOf } from '../src/art/pointers'
 import { limitAt, parseLimits } from '../src/services/api'
 
@@ -23,7 +23,7 @@ describe.each(THEMES)('mundo $name', (t) => {
 })
 
 it('ícones de pixel são 12x12 e só usam cores da paleta', () => {
-  for (const g of [...Object.values(PIXEL_ICONS), PIXEL_POINTER, SHIP_POINTER, ...PIXEL_GRIDS]) {
+  for (const g of [...Object.values(PIXEL_ICONS), PIXEL_POINTER, RADAR_ICON, SHIP_POINTER, ...PIXEL_GRIDS]) {
     expect(g).toHaveLength(12)
     for (const row of g) { expect(row).toHaveLength(12); for (const c of row) if (c !== '.') expect(PALETTE).toHaveProperty(c) }
   }

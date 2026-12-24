@@ -22,11 +22,14 @@ export interface Simulation { stop: () => void; rate: number }
 
 /** Percorre a rota sozinho, mais devagar perto das curvas. `rate` acelera o tempo, não o velocímetro. */
 export function simulate(route: Route, onFix: (f: Fix) => void): Simulation {
-  let along = 0, i = 0
+  let along = 0, i = 0, last = performance.now()
   const step = () => {
+    // Tempo real decorrido: num aparelho lento, a viagem não fica mais devagar que o prometido.
+    const now = performance.now(), dt = Math.min(0.6, (now - last) / 1000)
+    last = now
     const turnIn = Math.min(...route.maneuvers.filter((m) => m.kind !== 'start').map((m) => Math.abs(m.start - along)))
     const speed = Math.min(16, 6 + turnIn / 8)
-    along = Math.min(route.length, along + speed * TICK * sim.rate)
+    along = Math.min(route.length, along + speed * dt * sim.rate)
     while (i < route.coords.length - 2 && route.cum[i + 1] <= along) i++
     const span = route.cum[i + 1] - route.cum[i]
     const at: LngLat = lerp(route.coords[i], route.coords[i + 1], span ? (along - route.cum[i]) / span : 0)
@@ -50,10 +53,11 @@ export async function watchCompass(onHeading: (deg: number) => void): Promise<vo
   window.addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', handler)
 }
 
-export function speak(text: string, c: Copilot): void {
+/** Com `wait`, espera a fala atual terminar em vez de cortá-la. */
+export function speak(text: string, c: Copilot, wait = false): void {
   const s = window.speechSynthesis
   if (!s) return
-  s.cancel()
+  if (!wait) s.cancel()
   const u = new SpeechSynthesisUtterance(text)
   u.lang = 'pt-BR'
   u.voice = s.getVoices().find((v) => v.lang.replace('_', '-') === 'pt-BR') ?? null
