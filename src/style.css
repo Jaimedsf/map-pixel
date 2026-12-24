@@ -93,7 +93,7 @@ body.nav #toast { top: calc(var(--top) + 96px) }
 #turn span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; line-height: 1.15 }
 [data-panel=nav] #sheet { display: flex; align-items: center }
 [data-panel=nav].simulated #sheet { display: grid; grid-template-columns: 1fr auto auto; row-gap: 8px }
-[data-panel=nav].simulated :is(#tools, #speed) { margin-bottom: 54px }
+[data-panel=nav].simulated :is(#tools, #speed, #slow) { margin-bottom: 54px }
 .rates { display: flex; gap: 6px; grid-column: 1 / -1 }
 .rates button { flex: 1; min-width: 0; padding: 0; min-height: 44px; border: 2px solid var(--line); border-radius: var(--radius) }
 .rates [aria-pressed=true] { background: var(--accent); color: var(--bg); border-color: var(--accent) }
@@ -121,3 +121,12 @@ body:not([data-panel=home], [data-panel=nav], [data-panel=characters]) .pointer 
 #radar { position: static; display: grid; justify-items: center; padding: 6px 10px; font-size: .95em; white-space: nowrap }
 #radar[hidden] { display: none }
 #radar svg { width: 38px; height: 38px }
+/* Abaixo do personagem, entre o velocímetro e os botões. */
+#slow { left: 50%; translate: -50%; bottom: calc(var(--bottom) + 88px); width: min(300px, calc(100vw - 176px)); display: grid; gap: 6px; justify-items: center; padding: 8px; text-align: center; background: #d3222a; color: #fff; border-color: #fff; line-height: 1.1 }
+#slow[hidden] { display: none }
+#slow div { display: flex; align-items: center; gap: 14px }
+#slow strong { display: block; font-size: 1.6em }
+#slow small { font-size: .75em; color: #fff }
+#slow .sign { display: grid; place-items: center; width: 40px; height: 40px; border: 5px solid #d3222a; outline: 2px solid #fff; border-radius: 50%; background: #fff; color: #111; font: 700 16px system-ui }
+@media (prefers-reduced-motion: no-preference) { #slow { animation: slow .9s ease-in-out infinite alternate } }
+@keyframes slow { to { background: #a3121a } }

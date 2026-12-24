@@ -13,8 +13,8 @@ import { Tracker, usable, type Fix } from './nav/progress'
 import type { Route } from './nav/route'
 import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit, findHouse } from './services/api'
 import { book, entries, loadNearby, suggest } from './services/nearby'
-import { canDictate, dictate, hush, keepAwake, RATES, simulate, speak, speaking, watchCompass, watchLocation } from './services/device'
-import { loadRadars, radarAhead, radarsAlong, type RadarOnRoute } from './services/radars'
+import { canDictate, dictate, hush, keepAwake, RATES, simulate, speak, speaking, type Simulation, watchCompass, watchLocation } from './services/device'
+import { loadRadars, radarAhead, radarsAlong, simulatedSpeed, speeding, type RadarOnRoute } from './services/radars'
 import { endTrip, openTrip, savedRoute, saveRoute, startTrip } from './services/saved'
 import { forget, keep, persist, tilesAlong, tilesAround, usage, type Progress } from './services/tiles'
 import { THEMES, themeById } from './themes'
@@ -34,6 +34,7 @@ let warnRadars = store.get('radares') !== 'off'
 $('#ui').innerHTML = `
   <section id="turn" class="card" aria-live="polite" hidden></section>
   <div id="speed" hidden><div id="radar" class="card" hidden></div><div id="limit" hidden></div><div id="kmh"></div></div>
+  <div id="slow" class="card" role="alert" hidden></div>
   <div id="tools" class="card">
     <button id="b-worlds" aria-label="Trocar de mundo">${UI.layers}</button>
     <button id="b-locate" aria-label="Minha localização">${UI.locate}</button>
@@ -253,7 +254,7 @@ const keepText = (p: Progress) => p.complete ? 'Mapa do caminho salvo.' : p.wait
 
 // ---------- navegação ----------
 let onRoute: RadarOnRoute[] = []
-interface Nav { radars: RadarOnRoute[]; warned: RadarOnRoute | null; route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; rate: number; stop: () => void; rerouting: boolean; retryAt: number; seen: number; lost: boolean }
+interface Nav { radars: RadarOnRoute[]; warned: RadarOnRoute | null; told: RadarOnRoute | null; sim: Simulation | null; route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; rate: number; stop: () => void; rerouting: boolean; retryAt: number; seen: number; lost: boolean }
 let nav: Nav | null = null
 let cooldown = 0
 
@@ -266,7 +267,7 @@ function loadLimits(n: Nav, r: Route) {
 function navigate(simulated: boolean) {
   if (!route || !place) return
   const wake = keepAwake()
-  const n: Nav = (nav = { radars: onRoute, warned: null, route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: knownLimits, simulated, rate: 1, rerouting: false, retryAt: 0, seen: Date.now(), lost: false, stop: wake })
+  const n: Nav = (nav = { radars: onRoute, warned: null, told: null, sim: null, route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: knownLimits, simulated, rate: 1, rerouting: false, retryAt: 0, seen: Date.now(), lost: false, stop: wake })
   loadLimits(n, route)
   document.body.classList.add('nav')
   document.body.classList.toggle('simulated', simulated)
@@ -284,7 +285,7 @@ function navigate(simulated: boolean) {
   say(copilot.hello)
   if (!simulated) startTrip(place)
   if (simulated) {
-    const sim = simulate(route, navFix)
+    const sim = (n.sim = simulate(route, navFix))
     n.stop = () => { sim.stop(); view.pace = 1; wake() }
     const buttons = sheet.querySelectorAll<HTMLElement>('[data-r]')
     buttons.forEach((b) => b.addEventListener('click', () => {
@@ -296,7 +297,7 @@ function navigate(simulated: boolean) {
     if (me) navFix(me)
     const watch = setInterval(() => {
       // Parado no sinal, alguns aparelhos deixam de mandar posição: só avisa se estava andando.
-      if (!n.lost && (me?.speed ?? 0) > 2 && Date.now() - n.seen > 12000) { n.lost = true; $('#turn').classList.add('lost'); toast('Sinal de GPS fraco. Siga a via até ele voltar.') }
+      if (!n.lost && (me?.speed ?? 0) > 2 && Date.now() - n.seen > 12000) { n.lost = true; $('#turn').classList.add('lost'); $('#slow').hidden = true; toast('Sinal de GPS fraco. Siga a via até ele voltar.') }
     }, 2000)
     n.stop = () => { clearInterval(watch); wake() }
   }
@@ -324,14 +325,21 @@ function navFix(fix: Fix) {
   $('#kmh').classList.toggle('over', max !== null && kmh > max)
   $('#limit').hidden = max === null
   $('#limit').textContent = String(max ?? '')
-  if (!p.offRoute) warnRadar(n, p.along, speed)
+  warnRadar(n, p.offRoute ? null : p.along, speed, max)
   if (!n.rerouting && !p.offRoute) { const line = n.announcer.next(p, speed, n.rate); if (line && !(n.rate > 1 && speaking())) say(line) }
 }
 
-function warnRadar(n: Nav, along: number, speed: number) {
-  const r = warnRadars ? radarAhead(n.radars, along, speed) : null
+function warnRadar(n: Nav, at: number | null, speed: number, road: number | null) {
+  const along = at ?? 0, r = warnRadars && at !== null ? radarAhead(n.radars, along, speed, n.warned) : null
+  if (n.sim) n.sim.cruise = simulatedSpeed(road, r, along)
+  const kmh = Math.round(speed * 3.6), over = speeding(r, road, kmh)
   $('#radar').hidden = !r
+  $('#slow').hidden = over === null
   if (!r) return
+  if (over !== null) {
+    $('#slow').innerHTML = `<b>Reduza! Fotossensor em ${formatDistance(r.along - along)}</b><div><span><strong>${kmh}</strong><small>km/h</small></span><span class="sign">${over}</span></div>`
+    if (r !== n.told && r === n.warned && r.along - along < 160 && !(n.rate > 1 && speaking())) { n.told = r; say(`Reduza. Limite de ${over}.`, true) }
+  }
   $('#radar').innerHTML = `${pixelSvg(RADAR_ICON)}<b>${formatDistance(r.along - along)}</b>`
   if (r === n.warned) return
   n.warned = r
@@ -362,7 +370,7 @@ function endNav(quiet = false) {
   const simulated = nav?.simulated
   nav = null
   document.body.classList.remove('nav', 'simulated')
-  $('#turn').hidden = true; $('#turn').classList.remove('lost'); $('#speed').hidden = true
+  $('#turn').hidden = true; $('#turn').classList.remove('lost'); $('#speed').hidden = true; $('#slow').hidden = true
   if (simulated && me) view.setMe(me.at, me.heading ?? 0)
   const at = view.center
   home()

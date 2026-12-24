@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { distance, type LngLat } from '../src/nav/geo'
 import type { Route } from '../src/nav/route'
-import { radarAhead, radarsAlong } from '../src/services/radars'
+import { radarAhead, radarsAlong, simulatedSpeed, speeding } from '../src/services/radars'
 import { trim } from '../src/services/saved'
 import { MAX_TILES, pool, tileOf, tilesAlong, tilesAround } from '../src/services/tiles'
 
@@ -48,4 +48,16 @@ it('retoma a rota salva de onde a pessoa está', () => {
   expect(t.route.duration).toBeCloseTo(100, 0)
   expect(t.limits.map((l) => Math.round(l.from))).toEqual([0, 0])
   expect(trim({ route, limits }, p(900, 1000))).toBeNull()
+})
+it('alerta só acima do limite, usando o da via quando o radar não tem', () => {
+  const r = { at: p(0, 0), kmh: 60, along: 500 }
+  expect(speeding(r, 80, 61)).toBe(60)
+  expect(speeding(r, 80, 60)).toBeNull()
+  expect(speeding({ ...r, kmh: null }, 50, 58)).toBe(50)
+  expect(speeding({ ...r, kmh: null }, null, 120)).toBeNull()
+  expect(speeding(null, 50, 90)).toBeNull()
+})
+it('o carro simulado passa do limite e freia antes do radar', () => {
+  const r = { at: p(0, 0), kmh: 60, along: 500 }, kmh = (along: number) => Math.round(simulatedSpeed(80, r, along) * 3.6)
+  expect([kmh(250), kmh(400), Math.round(simulatedSpeed(null, null, 0) * 3.6)]).toEqual([72, 57, 58])
 })

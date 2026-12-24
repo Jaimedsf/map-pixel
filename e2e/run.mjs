@@ -231,6 +231,34 @@ const flows = {
     assert.ok(await page.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['building'] }).length) > 20)
     await page.click('#q'); await page.keyboard.type('beira mar'); await page.locator('.row[data-i]').first().waitFor()
   },
+  async reduza() {
+    const page = await open('reduza')
+    await page.addInitScript(() => {
+      let cb
+      window.__gps = (lon, lat, speed) => cb({ coords: { longitude: lon, latitude: lat, accuracy: 6, speed, heading: null } })
+      Object.defineProperty(navigator, 'geolocation', { value: { watchPosition: (f) => { cb = f; setTimeout(() => window.__gps(-38.5135, -3.7215, 0), 50); return 1 }, clearWatch() {} } })
+    })
+    // Um radar de teste em qualquer ponto da rota: a lista é trocada assim que a rota chega.
+    let shape
+    await page.route('**/radares.json', async (r) => { for (let i = 0; i < 300 && !shape; i++) await new Promise((k) => setTimeout(k, 100)); await r.fulfill({ json: { data: '2026-12-21', radares: [[...shape[12], 50]] } }) })
+    page.on('response', async (r) => { if (r.url().endsWith('/route')) { const j = await r.json().catch(() => null); if (j) shape = decode(j.trip.legs[0].shape) } })
+    await page.reload(); await settle(page)
+    await page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
+    await page.click('#b-route'); await page.getByText('1 radar no caminho').waitFor()
+    await page.click('#b-go'); await page.waitForTimeout(1200)
+    const drive = (i, kmh) => page.evaluate(([a, b, s]) => window.__gps(a, b, s), [...shape[i], kmh / 3.6])
+    const red = page.locator('#slow')
+    await drive(8, 50); assert.ok(await page.locator('#radar').isVisible(), 'radar não avisado'); assert.ok(!await red.isVisible(), 'alerta no limite exato')
+    await drive(9, 72); assert.match(await red.innerText(), /Reduza! Fotossensor em \d+ m\s+72\s+km\/h\s+50/)
+    await page.waitForTimeout(1500); await shot(page, 'reduza')
+    const box = (s) => page.locator(s).boundingBox(), mine = await box('#slow'), hero = await box('.pointer')
+    for (const b of await Promise.all(['#speed', '#tools', '#sheet'].map(box))) assert.ok(mine.x + mine.width <= b.x || b.x + b.width <= mine.x || mine.y + mine.height <= b.y, 'aviso cobre outro item')
+    assert.ok(mine.y >= hero.y + hero.height * 0.6, 'aviso cobre o personagem')
+    await drive(10, 48); assert.ok(!await red.isVisible(), 'não sumiu ao baixar'); assert.ok(await page.locator('#radar').isVisible())
+    await drive(10, 66); assert.ok(await red.isVisible())
+    await drive(14, 66); assert.ok(!await red.isVisible(), 'não sumiu depois do radar')
+    await drive(9, 72); await page.click('#b-end'); assert.ok(!await red.isVisible())
+  },
   async checkup() {
     const page = await open('checkup')
     await settle(page)

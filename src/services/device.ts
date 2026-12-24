@@ -18,17 +18,19 @@ export function watchLocation(onFix: (f: Fix) => void, onError: (e: LocationErro
 export const RATES = [1, 4, 8, 16]
 const TICK = 0.2
 
-export interface Simulation { stop: () => void; rate: number }
+export interface Simulation { stop: () => void; rate: number; cruise: number }
 
 /** Percorre a rota sozinho, mais devagar perto das curvas. `rate` acelera o tempo, não o velocímetro. */
 export function simulate(route: Route, onFix: (f: Fix) => void): Simulation {
-  let along = 0, i = 0, last = performance.now()
+  let along = 0, i = 0, speed = 6, last = performance.now()
   const step = () => {
     // Tempo real decorrido: num aparelho lento, a viagem não fica mais devagar que o prometido.
     const now = performance.now(), dt = Math.min(0.6, (now - last) / 1000)
     last = now
     const turnIn = Math.min(...route.maneuvers.filter((m) => m.kind !== 'start').map((m) => Math.abs(m.start - along)))
-    const speed = Math.min(16, 6 + turnIn / 8)
+    const goal = Math.min(sim.cruise, 6 + turnIn / 8)
+    // Acelera e freia aos poucos, como um carro.
+    speed += Math.max(-5 * dt * sim.rate, Math.min(3 * dt * sim.rate, goal - speed))
     along = Math.min(route.length, along + speed * dt * sim.rate)
     while (i < route.coords.length - 2 && route.cum[i + 1] <= along) i++
     const span = route.cum[i + 1] - route.cum[i]
@@ -36,7 +38,7 @@ export function simulate(route: Route, onFix: (f: Fix) => void): Simulation {
     onFix({ at, accuracy: 5, speed, heading: bearing(route.coords[i], route.coords[i + 1]) })
   }
   const id = setInterval(step, TICK * 1000)
-  const sim: Simulation = { rate: 1, stop: () => clearInterval(id) }
+  const sim: Simulation = { rate: 1, cruise: 16, stop: () => clearInterval(id) }
   step()
   return sim
 }

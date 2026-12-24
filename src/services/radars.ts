@@ -38,6 +38,24 @@ export function radarsAlong(route: Route, radars: Radar[]): RadarOnRoute[] {
   return out.filter((r, i) => !i || r.along - out[i - 1].along > 40 || distance(r.at, out[i - 1].at) > 60)
 }
 
-/** Próximo radar que já merece aviso: mais cedo quanto maior a velocidade. */
-export const radarAhead = (list: RadarOnRoute[], along: number, speed: number) =>
-  list.find((r) => r.along > along && r.along - along <= Math.max(300, speed * 20)) ?? null
+/** Limite que está sendo ultrapassado ao chegar no radar, ou nada. Sem limite no radar, vale o da via. */
+export function speeding(r: Radar | null, road: number | null, kmh: number): number | null {
+  const limit = r && (r.kmh ?? road)
+  return limit && kmh > limit ? limit : null
+}
+
+/** Velocidade (m/s) do carro simulado: segue a via e, perto de um radar, passa um pouco do limite e depois freia. */
+export function simulatedSpeed(road: number | null, next: RadarOnRoute | null, along: number): number {
+  const cruise = Math.min(road ?? 58, 100), limit = next && (next.kmh ?? road)
+  if (!next || !limit) return cruise / 3.6
+  return (next.along - along > 140 ? limit + 12 : limit - 3) / 3.6
+}
+
+/**
+ * Próximo radar que já merece aviso: mais cedo quanto maior a velocidade. O que já foi avisado (`current`)
+ * continua até a pessoa passar por ele; senão, ao frear, o aviso ficaria piscando.
+ */
+export const radarAhead = (list: RadarOnRoute[], along: number, speed: number, current: RadarOnRoute | null = null) => {
+  const next = list.find((r) => r.along > along)
+  return next && (next === current || next.along - along <= Math.max(300, speed * 20)) ? next : null
+}

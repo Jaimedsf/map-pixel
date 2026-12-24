@@ -20,6 +20,7 @@ instalada no celular como um app.
 - **Busca com sugestões:** ruas, lugares e endereços com número aparecem enquanto você digita,
   com a distância de cada um.
 - **Radares fixos:** aparecem no mapa e o copiloto avisa antes de cada um no seu caminho.
+  Acima do limite, um alerta vermelho mostra sua velocidade e some quando você reduz.
 - **Funciona sem internet:** ao traçar a rota, o app salva o mapa do caminho e do destino. Também dá
   para salvar a região inteira nos ajustes.
 - **Últimos destinos:** ficam guardados só no seu aparelho e podem ser apagados.
@@ -58,9 +59,10 @@ Se estiver dirigindo, configure tudo antes de sair e siga sempre a sinalização
 
 <img src="docs/fotos/beberibe.webp" width="200" alt="Viagem de Fortaleza a Beberibe com 33 radares">
 <img src="docs/fotos/caminho-salvo.webp" width="200" alt="Rota com o mapa do caminho salvo">
+<img src="docs/fotos/reduza.webp" width="200" alt="Alerta vermelho de velocidade perto de um radar">
 <img src="docs/fotos/radar.webp" width="200" alt="Aviso de radar durante a simulação">
 
-O radar das duas últimas fotos é um exemplo de teste, não um equipamento real.
+O radar das três últimas fotos é um exemplo de teste, não um equipamento real.
 
 ### Busca, destinos e copilotos
 
