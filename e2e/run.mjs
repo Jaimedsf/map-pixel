@@ -6,8 +6,10 @@ import { preview } from 'vite'
 const { chromium, devices } = createRequire(import.meta.url)('playwright')
 
 mkdirSync('e2e/shots', { recursive: true })
-const server = await preview({ preview: { port: 4179, strictPort: true } })
-const URL = 'http://localhost:4179/#teste'
+// APP_URL=https://... testa um endereço publicado em vez da versão local.
+const live = process.env.APP_URL
+const server = live ? null : await preview({ preview: { port: 4179, strictPort: true } })
+const URL = `${live ?? 'http://localhost:4179'}/#teste`
 const browser = await chromium.launch()
 const IRACEMA = { latitude: -3.7215, longitude: -38.5135, accuracy: 8 }
 const errors = []
@@ -107,5 +109,5 @@ await Promise.all([0, 1].map(async () => {
 }))
 if (errors.length) console.log('Erros no console:\n' + [...new Set(errors)].join('\n'))
 await browser.close()
-await server.close()
+await server?.close()
 process.exit(failed || errors.length ? 1 : 0)
