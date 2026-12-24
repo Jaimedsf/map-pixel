@@ -9,11 +9,11 @@ import { copilotFace, worldPreview } from './app/previews'
 import { Announcer, COPILOTS } from './nav/copilots'
 import { formatClock, formatDistance, formatDuration } from './nav/format'
 import { distance, type LngLat } from './nav/geo'
-import { Tracker, type Fix } from './nav/progress'
+import { Tracker, usable, type Fix } from './nav/progress'
 import type { Route } from './nav/route'
 import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit, findHouse } from './services/api'
 import { book, entries, loadNearby, suggest } from './services/nearby'
-import { canDictate, dictate, hush, keepAwake, RATES, simulate, speak, watchCompass, watchLocation } from './services/device'
+import { canDictate, dictate, hush, keepAwake, RATES, simulate, speak, speaking, watchCompass, watchLocation } from './services/device'
 import { THEMES, themeById } from './themes'
 
 const store = {
@@ -90,6 +90,25 @@ function pickable() {
   }))
 }
 
+// Últimos destinos: ficam só neste aparelho.
+const recents = (): Place[] => {
+  try {
+    const l = JSON.parse(store.get('recentes') ?? '[]')
+    return Array.isArray(l) ? l.filter((p) => typeof p?.name === 'string' && Array.isArray(p.at) && p.at.length === 2 && p.at.every(Number.isFinite)) : []
+  } catch { return [] }
+}
+function remember({ name, detail, at, cls }: Place) {
+  if (name === 'Ponto no mapa') return
+  store.set('recentes', JSON.stringify([{ name, detail, at, cls }, ...recents().filter((p) => p.name !== name || distance(p.at, at) > 100)].slice(0, 5)))
+}
+function showRecents() {
+  results = recents()
+  $('#results').innerHTML = results.length ? `<p class="note">Últimos destinos</p>${rows(results)}<button class="row find" id="b-forget"><span class="ico">${UI.close}</span><span><b>Limpar destinos</b></span></button>` : ''
+  if (!results.length) return
+  pickable()
+  on('#b-forget', () => { store.set('recentes', '[]'); showRecents() })
+}
+
 function home() {
   place = null; route = null; request++
   query?.abort()
@@ -105,11 +124,13 @@ function home() {
   const q = $<HTMLInputElement>('#q')
   // O teclado cobre a parte de baixo da tela: a busca sobe enquanto está em uso.
   q.addEventListener('focus', () => document.body.classList.add('searching'))
-  q.addEventListener('blur', () => setTimeout(() => { if (!q.value) document.body.classList.remove('searching') }, 200))
+  q.addEventListener('blur', () => setTimeout(() => { if (q.isConnected && !q.value && document.activeElement !== q) { document.body.classList.remove('searching'); $('#results').innerHTML = '' } }, 200))
+  // Com o mouse, tocar numa linha não pode tirar o foco antes do clique.
+  $('#results').addEventListener('mousedown', (e) => e.preventDefault())
   const go = () => { typing = false; q.blur(); void runSearch(q.value) }
   const hint = () => {
     const text = q.value.trim()
-    if (text.length < 2) { $('#results').innerHTML = ''; return }
+    if (text.length < 2) { showRecents(); return }
     results = suggest(entries(), text, here(), book)
     $('#results').innerHTML = rows(results) + `<button class="row find" id="b-find"><span class="ico">${UI.search}</span><span><b>Buscar “${esc(text)}”</b><small>em todo o mapa</small></span></button>`
     pickable()
@@ -117,6 +138,7 @@ function home() {
   }
   q.addEventListener('input', () => { query?.abort(); typing = true; hint() })
   q.addEventListener('focus', () => {
+    if (!q.value) showRecents()
     // As sugestões vêm dos dados do mapa em volta; cada anel que chega completa a lista.
     void loadNearby(here(), () => { if (typing && q.isConnected) hint() }).catch(() => {})
   })
@@ -124,7 +146,7 @@ function home() {
   on('#b-set', settings)
   if (canDictate()) on('#b-mic', () => {
     $('#b-mic').classList.add('live')
-    dictate((t) => { q.value = t; void runSearch(t) }, (ok) => { document.querySelector('#b-mic')?.classList.remove('live'); if (!ok) toast('Não entendi. Tente de novo ou digite o destino.') })
+    dictate((t) => { typing = false; q.value = t; void runSearch(t) }, (ok) => { document.querySelector('#b-mic')?.classList.remove('live'); if (!ok) toast('Não entendi. Tente de novo ou digite o destino.') })
   })
 }
 
@@ -180,6 +202,7 @@ async function plan() {
     const r = await getRoute(gps?.at ?? origin, place.at)
     if (id !== request) return
     route = r
+    remember(place)
     view.setLine(r.coords)
     panel('plan', `${placeHead()}
       <div class="stats"><div><b>${formatDuration(r.duration)}</b><small>tempo</small></div><div><b>${formatDistance(r.length)}</b><small>distância</small></div><div><b>${formatClock(new Date(Date.now() + r.duration * 1000))}</b><small>chegada</small></div></div>
@@ -197,7 +220,7 @@ async function plan() {
 }
 
 // ---------- navegação ----------
-interface Nav { route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; rate: number; stop: () => void; rerouting: boolean; retryAt: number }
+interface Nav { route: Route; tracker: Tracker; announcer: Announcer; limits: SpeedLimit[]; simulated: boolean; rate: number; stop: () => void; rerouting: boolean; retryAt: number; seen: number; lost: boolean }
 let nav: Nav | null = null
 let cooldown = 0
 
@@ -211,7 +234,7 @@ function loadLimits(n: Nav, r: Route) {
 function navigate(simulated: boolean) {
   if (!route || !place) return
   const wake = keepAwake()
-  const n: Nav = (nav = { route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: [], simulated, rate: 1, rerouting: false, retryAt: 0, stop: wake })
+  const n: Nav = (nav = { route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: [], simulated, rate: 1, rerouting: false, retryAt: 0, seen: Date.now(), lost: false, stop: wake })
   loadLimits(n, route)
   document.body.classList.add('nav')
   document.body.classList.toggle('simulated', simulated)
@@ -236,12 +259,21 @@ function navigate(simulated: boolean) {
       buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
     }))
   }
-  else if (me) navFix(me)
+  else {
+    if (me) navFix(me)
+    const watch = setInterval(() => {
+      // Parado no sinal, alguns aparelhos deixam de mandar posição: só avisa se estava andando.
+      if (!n.lost && (me?.speed ?? 0) > 2 && Date.now() - n.seen > 12000) { n.lost = true; $('#turn').classList.add('lost'); toast('Sinal de GPS fraco. Siga a via até ele voltar.') }
+    }, 2000)
+    n.stop = () => { clearInterval(watch); wake() }
+  }
   view.follow('nav')
 }
 
 function navFix(fix: Fix) {
-  if (!nav) return
+  if (!nav || !usable(fix)) return
+  nav.seen = Date.now()
+  if (nav.lost) { nav.lost = false; $('#turn').classList.remove('lost') }
   const n = nav, p = n.tracker.update(fix), speed = fix.speed ?? 0
   if (p.arrived) { arrive(); return }
   view.setMe(p.offRoute ? fix.at : p.at, p.offRoute ? fix.heading ?? p.bearing : p.bearing)
@@ -259,7 +291,7 @@ function navFix(fix: Fix) {
   $('#kmh').classList.toggle('over', max !== null && kmh > max)
   $('#limit').hidden = max === null
   $('#limit').textContent = String(max ?? '')
-  if (!n.rerouting && !p.offRoute) { const line = n.announcer.next(p, speed, n.rate); if (line) say(line) }
+  if (!n.rerouting && !p.offRoute) { const line = n.announcer.next(p, speed, n.rate); if (line && !(n.rate > 1 && speaking())) say(line) }
 }
 
 async function reroute(n: Nav, fix: Fix) {
@@ -282,7 +314,7 @@ function endNav(quiet = false) {
   const simulated = nav?.simulated
   nav = null
   document.body.classList.remove('nav', 'simulated')
-  $('#turn').hidden = true; $('#speed').hidden = true
+  $('#turn').hidden = true; $('#turn').classList.remove('lost'); $('#speed').hidden = true
   if (simulated && me) view.setMe(me.at, me.heading ?? 0)
   const at = view.center
   home()
@@ -400,6 +432,8 @@ function pick(p: Place, known: boolean) {
 }
 view.onPick = pick
 view.onMe = characters
+// Tocar no mapa vazio fecha a busca.
+view.onEmpty = () => { if (!nav && sheet.dataset.kind === 'home' && document.body.classList.contains('searching')) home() }
 view.map.on('moveend', () => {
   if (nav) return
   clearTimeout(cooldown)

@@ -125,17 +125,70 @@ const flows = {
     await settle(page)
     await page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
     await page.click('#b-route'); await page.click('#b-sim')
-    assert.deepEqual(await page.locator('.rates button').allInnerTexts(), ['1x', '2x', '4x', '6x', '10x'])
+    assert.deepEqual(await page.locator('.rates button').allInnerTexts(), ['1x', '4x', '8x', '16x'])
     await page.waitForTimeout(3000); await shot(page, 'velocidade-1x')
-    const sheet = await page.locator('#sheet').boundingBox(), kmh = await page.locator('#kmh').boundingBox(), last = await page.locator('[data-r="10"]').boundingBox()
+    const sheet = await page.locator('#sheet').boundingBox(), kmh = await page.locator('#kmh').boundingBox(), last = await page.locator('[data-r="16"]').boundingBox()
     assert.ok(kmh.y + kmh.height <= sheet.y, 'velocímetro coberto pelo painel')
-    assert.ok(last.x + last.width <= sheet.x + sheet.width, 'botão 10x passa da borda')
+    assert.ok(last.x + last.width <= sheet.x + sheet.width, 'botão 16x passa da borda')
     assert.ok((await page.locator('.stats').boundingBox()).width > 120, 'chegada, tempo e distância sumiram')
-    await page.click('[data-r="10"]')
-    assert.equal(await page.getAttribute('[data-r="10"]', 'aria-pressed'), 'true')
-    await page.waitForTimeout(5000); await shot(page, 'velocidade-10x')
+    await page.click('[data-r="16"]')
+    assert.equal(await page.getAttribute('[data-r="16"]', 'aria-pressed'), 'true')
+    await page.waitForTimeout(5000); await shot(page, 'velocidade-16x')
     assert.ok(parseInt(await page.innerText('#kmh')) <= 60)
     await page.getByText('Fase concluída!').waitFor({ timeout: 50000 })
+  },
+  async gpsReal() {
+    const page = await open('gpsReal')
+    // Um celular que anda: posição, velocidade e sentido sob controle do teste.
+    await page.addInitScript(() => {
+      let cb
+      window.__gps = (lon, lat, more = {}) => cb({ coords: { longitude: lon, latitude: lat, accuracy: 6, speed: 11, heading: null, ...more } })
+      Object.defineProperty(navigator, 'geolocation', { value: { watchPosition: (f) => { cb = f; setTimeout(() => window.__gps(-38.5135, -3.7215, { speed: 0 }), 50); return 1 }, clearWatch() {} } })
+    })
+    await page.reload(); await settle(page)
+    let shape
+    page.on('response', async (r) => { if (r.url().endsWith('/route')) shape = decode((await r.json()).trip.legs[0].shape) })
+    await page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
+    await page.click('#b-route'); await page.click('#b-go')
+    assert.equal(await page.locator('.rates').count(), 0, 'botões de velocidade fora da simulação')
+    const dist = async () => { const [n, u] = (await page.innerText('#n-dist')).replace(',', '.').split(' '); return n * (u === 'km' ? 1000 : 1) }
+    const first = shape, before = await dist()
+    for (const [lon, lat] of first.slice(0, 25)) { await page.evaluate(([a, b]) => window.__gps(a, b), [lon, lat]); await page.waitForTimeout(80) }
+    const after = await dist()
+    assert.ok(after < before, `distância não caiu: ${before} -> ${after}`)
+    await page.evaluate(([a, b]) => window.__gps(a + 0.02, b + 0.02, { accuracy: 1800 }), first[24])
+    assert.equal(await dist(), after, 'leitura de antena mexeu na rota')
+    // Desvio de uns 400 m para o lado: precisa pedir rota nova e continuar.
+    for (let i = 0; i < 4; i++) { await page.evaluate(([a, b, i]) => window.__gps(a + 0.0001 * i, b - 0.004), [...first[24], i]); await page.waitForTimeout(150) }
+    for (let i = 0; i < 50 && shape === first; i++) await page.waitForTimeout(200)
+    assert.notEqual(shape, first, 'não recalculou')
+    await page.waitForTimeout(500)
+    await page.evaluate(([a, b]) => window.__gps(a, b), shape[1]); await page.waitForTimeout(500)
+    assert.doesNotMatch(await page.innerText('#turn'), /Recalculando/)
+    await page.locator('#turn.lost').waitFor({ timeout: 16000 })
+    await page.evaluate(([a, b]) => window.__gps(a, b), shape[2])
+    assert.equal(await page.locator('#turn.lost').count(), 0)
+    for (const [lon, lat] of shape.slice(-6)) { await page.evaluate(([a, b]) => window.__gps(a, b), [lon, lat]); await page.evaluate(([a, b]) => { if (!document.querySelector('.done')) window.__gps(a, b) }, [lon, lat]) }
+    await page.getByText('Fase concluída!').waitFor({ timeout: 3000 })
+  },
+  async checkup() {
+    const page = await open('checkup')
+    await settle(page)
+    await page.evaluate(() => window.__map.fire('contextmenu', { lngLat: { toArray: () => [-38.5270, -3.7275] }, point: { x: 1, y: 1 } }))
+    await page.locator('h2:not(:text("Ponto no mapa"))').first().waitFor()
+    const name = await page.innerText('#sheet h2')
+    await page.click('#b-route'); await page.click('#b-sim')
+    // Sair logo depois de iniciar: a câmera não pode continuar presa à viagem.
+    await page.waitForTimeout(300); await page.click('#b-end'); await page.waitForTimeout(2500)
+    assert.equal(Math.round(await page.evaluate(() => window.__map.getPitch())), 0)
+    const free = await page.evaluate(async () => { const m = window.__map; m.jumpTo({ center: [-38.50, -3.74] }); await new Promise((r) => setTimeout(r, 1500)); return m.getCenter().lng })
+    assert.ok(Math.abs(free + 38.50) < 0.001, 'câmera presa')
+    // Últimos destinos aparecem ao tocar na busca e podem ser apagados.
+    await page.click('#q')
+    await page.locator('.row[data-i]', { hasText: name }).waitFor()
+    await shot(page, 'recentes')
+    await page.click('#b-forget')
+    assert.equal(await page.locator('.row[data-i]').count(), 0)
   },
   async semGps() {
     const page = await open('semGps', { gps: false })
@@ -157,6 +210,16 @@ const flows = {
     await page.getByText('Não consegui traçar a rota').waitFor()
     assert.ok(await page.locator('#b-route').isEnabled())
   },
+}
+
+function decode(s) {
+  const out = []
+  for (let i = 0, lat = 0, lon = 0; i < s.length; ) {
+    const d = [0, 0]
+    for (const k of [0, 1]) { let b, n = 0, sh = 0; do { b = s.charCodeAt(i++) - 63; n |= (b & 31) << sh; sh += 5 } while (b >= 32); d[k] = n & 1 ? ~(n >> 1) : n >> 1 }
+    lat += d[0]; lon += d[1]; out.push([lon / 1e6, lat / 1e6])
+  }
+  return out
 }
 
 const only = process.argv.slice(2)

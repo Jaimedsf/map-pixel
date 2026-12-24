@@ -117,3 +117,4 @@ body:not([data-panel=home], [data-panel=nav], [data-panel=characters]) .pointer 
 .maplibregl-ctrl-attrib { color: #222; font-size: 11px }
 [data-world=devastada] #map::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(#0000 55%, #000a), repeating-linear-gradient(#0000 0 2px, #0003 2px 4px) }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none } }
+#turn.lost { opacity: .6 }

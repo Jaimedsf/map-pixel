@@ -20,6 +20,7 @@ export class MapView {
   onPick: (p: Place, known: boolean) => void = () => {}
   onUnfollow: () => void = () => {}
   onMe: () => void = () => {}
+  onEmpty: () => void = () => {}
   private upright = false
   /** Na simulação acelerada, o personagem precisa alcançar a posição mais rápido. */
   pace = 1
@@ -29,6 +30,9 @@ export class MapView {
   private target: { at: LngLat; heading: number } | null = null
   private shown: { at: LngLat; heading: number } | null = null
   private last = 0
+  /** Modo que começa quando a câmera termina de chegar; qualquer outro movimento o cancela. */
+  private arriving: Mode | null = null
+  private awake = false
   private theme!: Theme
 
   constructor(el: HTMLElement, center: LngLat, zoom: number, theme: Theme) {
@@ -46,10 +50,12 @@ export class MapView {
     void this.setTheme(theme)
 
     this.map.on('dragstart', () => this.free())
+    this.map.on('moveend', () => { if (this.arriving) { this.mode = this.arriving; this.arriving = null; this.wake() } })
     this.map.on('click', (e) => {
       const r = 12, { x, y } = e.point
       const f = this.map.getLayer('poi') && this.map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: POI_LAYERS })[0]
       if (f) this.onPick({ name: f.properties.name, detail: '', at: (f.geometry as any).coordinates, cls: f.properties.class }, true)
+      else this.onEmpty()
     })
     this.map.on('contextmenu', (e) => this.onPick({ name: '', detail: '', at: e.lngLat.toArray() as LngLat }, false))
     // O iPhone não dispara "contextmenu" no mapa: o toque longo é medido aqui.
@@ -60,7 +66,6 @@ export class MapView {
       if (e.points.length === 1) press = window.setTimeout(() => this.onPick({ name: '', detail: '', at: e.lngLat.toArray() as LngLat }, false), 600)
     })
     for (const ev of ['touchend', 'touchcancel', 'move'] as const) this.map.on(ev, cancel)
-    requestAnimationFrame(this.frame)
   }
 
   get center(): LngLat { return this.map.getCenter().toArray() as LngLat }
@@ -107,21 +112,33 @@ export class MapView {
       this.shown = { at, heading: h }
       this.me.setLngLat(at).addTo(this.map)
     }
+    this.wake()
   }
-  setHeading(h: number) { if (this.target) this.target.heading = h }
+  setHeading(h: number) { if (this.target) { this.target.heading = h; this.wake() } }
+
+  /** O laço de animação só roda enquanto há o que mover, para poupar bateria. */
+  private wake() {
+    if (this.awake) return
+    this.awake = true
+    this.last = performance.now()
+    requestAnimationFrame(this.frame)
+  }
 
   free() {
+    this.arriving = null
     if (this.mode === 'free') return
     this.mode = 'free'
     this.onUnfollow()
   }
 
   show(at: LngLat, zoom = 16, bottom = 220) {
+    this.arriving = null
     this.mode = 'free'
     this.map.easeTo({ center: at, zoom: Math.max(this.map.getZoom(), zoom), padding: { top: 0, left: 0, right: 0, bottom }, bearing: 0, pitch: 0, duration: 900 })
   }
 
   fit(coords: LngLat[], bottom: number) {
+    this.arriving = null
     this.mode = 'free'
     const xs = coords.map((c) => c[0]), ys = coords.map((c) => c[1])
     this.map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 })
@@ -129,29 +146,32 @@ export class MapView {
   }
 
   follow(mode: 'follow' | 'nav') {
+    this.arriving = null
     this.mode = 'free'
     if (!this.target) return
     const h = this.map.getContainer().clientHeight
     const nav = mode === 'nav'
     this.map.easeTo({ center: this.target.at, zoom: nav ? 17.2 : Math.max(16, this.map.getZoom()), pitch: nav ? 50 : 0, bearing: nav ? this.target.heading : 0,
       padding: { top: nav ? h * 0.4 : 0, bottom: nav ? 90 : 80, left: 0, right: 0 }, duration: 800 })
-    this.map.once('moveend', () => { this.mode = mode })
+    this.arriving = mode
   }
 
   private frame = (now: number) => {
-    const dt = Math.min(0.1, (now - this.last) / 1000)
+    const dt = Math.min(0.1, Math.max(0, now - this.last) / 1000)
+    let moving = false
     this.last = now
     if (this.target && this.shown) {
       const k = 1 - Math.exp(-dt * (2.4 + this.pace * 0.6))
       const d = turn(this.shown.heading, this.target.heading)
       if (distance(this.shown.at, this.target.at) > 0.05 || Math.abs(d) > 0.2) {
+        moving = true
         this.shown = { at: lerp(this.shown.at, this.target.at, k), heading: (this.shown.heading + d * k + 360) % 360 }
         this.me.setLngLat(this.shown.at).setRotation(this.upright ? 0 : this.shown.heading)
         if (this.mode !== 'free' && !this.map.isZooming())
           this.map.jumpTo(this.mode === 'nav' ? { center: this.shown.at, bearing: this.shown.heading } : { center: this.shown.at })
       }
     }
-    requestAnimationFrame(this.frame)
+    if (moving) requestAnimationFrame(this.frame); else this.awake = false
   }
 }
 

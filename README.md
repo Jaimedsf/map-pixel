@@ -1,8 +1,68 @@
 # Map Pixel
 
-Navegação GPS de verdade com cara de videogame. Site instalável no celular, com seis mundos
-(Pixel, Quadrinhos, Terra Devastada, Velocidade, Arcade e Cidade Cyber), três copilotos com voz
-em português e simulação de rota.
+Navegação GPS de verdade com cara de videogame, em português. Funciona no navegador e pode ser
+instalada no celular como um app.
+
+**Abrir o app: https://map-pixel.vercel.app**
+
+<img src="docs/fotos/mundo-pixel.webp" width="200" alt="Mapa de Fortaleza no mundo Pixel">
+<img src="docs/fotos/rota.webp" width="200" alt="Rota traçada, com tempo e distância">
+<img src="docs/fotos/velocidade-16x.webp" width="200" alt="Navegação simulada a 16x">
+<img src="docs/fotos/personagens.webp" width="200" alt="Escolha de personagem">
+
+## O que ele faz
+
+- **Seis mundos:** Pixel, Quadrinhos, Terra Devastada, Velocidade, Arcade e Cidade Cyber.
+- **Personagens:** cada mundo tem os seus, como o gato laranja e a gata tricolor no Pixel.
+- **Navegação curva a curva:** distância, hora de chegada, velocímetro, limite da via (quando
+  há esse dado) e nova rota se você sair do caminho.
+- **Três copilotos:** Bia Bloco, Capitão Maré e Unidade 7 falam as instruções em português.
+- **Busca com sugestões:** ruas, lugares e endereços com número aparecem enquanto você digita,
+  com a distância de cada um.
+- **Últimos destinos:** ficam guardados só no seu aparelho e podem ser apagados.
+- **Simulação:** percorre a rota sem sair de casa, em 1x, 4x, 8x ou 16x.
+
+## Como usar
+
+1. Abra o link no celular e permita a localização.
+2. Para instalar no iPhone: Safari → Compartilhar → **Adicionar à Tela de Início**.
+3. Toque em **Para onde?** e digite o destino. Também dá para segurar o dedo em um ponto do mapa.
+4. Escolha o lugar e toque em **Traçar rota**.
+5. Toque em **Iniciar** para navegar ou em **Simular** para ver a viagem.
+
+| Para | Faça |
+| --- | --- |
+| Trocar de mundo | botão de camadas; durante a viagem, cada toque passa para o próximo |
+| Trocar de personagem | toque no seu personagem no mapa |
+| Trocar de copiloto ou desligar a voz | botão de ajustes, na barra de busca |
+| Voltar a câmera para você | botão da setinha |
+
+Se estiver dirigindo, configure tudo antes de sair e siga sempre a sinalização da via.
+
+## Fotos
+
+### Os seis mundos
+
+<img src="docs/fotos/mundo-pixel.webp" width="200" alt="Mundo Pixel">
+<img src="docs/fotos/mundo-quadrinhos.webp" width="200" alt="Mundo Quadrinhos">
+<img src="docs/fotos/mundo-devastada.webp" width="200" alt="Mundo Terra Devastada">
+<img src="docs/fotos/mundo-velocidade.webp" width="200" alt="Mundo Velocidade">
+<img src="docs/fotos/mundo-arcade.webp" width="200" alt="Mundo Arcade">
+<img src="docs/fotos/mundo-cyber.webp" width="200" alt="Mundo Cidade Cyber">
+
+### Busca, destinos e copilotos
+
+<img src="docs/fotos/sugestoes-numero.webp" width="200" alt="Sugestões com endereço e distância">
+<img src="docs/fotos/recentes.webp" width="200" alt="Últimos destinos">
+<img src="docs/fotos/copilotos.webp" width="200" alt="Escolha de copiloto">
+
+## Privacidade
+
+Não há cadastro nem servidor próprio. Preferências e últimos destinos ficam no aparelho. Para
+mostrar o mapa, buscar e traçar rotas, a região vista, o texto buscado, os pontos escolhidos e
+sua posição são enviados aos serviços abaixo.
+
+## Para desenvolver
 
 ```bash
 npm install
@@ -11,8 +71,16 @@ npm test           # testes do núcleo e dos estilos
 npm run build && npm run test:e2e   # percorre o app em Fortaleza; precisa do Playwright e de internet
 ```
 
-A localização só funciona em `https://` ou `localhost`. No iPhone: Safari → Compartilhar →
-Adicionar à Tela de Início.
+Feito com TypeScript, Vite e MapLibre GL. A localização só funciona em `https://` ou `localhost`.
+O que entra no `main` é publicado automaticamente pela Vercel.
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `src/nav` | rota, progresso, copilotos |
+| `src/services` | busca, rotas, sugestões, GPS e voz |
+| `src/art`, `src/map`, `src/themes.ts` | ícones, personagens e estilo de cada mundo |
+| `src/app`, `src/main.ts` | mapa e telas |
+| `tests`, `e2e` | testes do núcleo e percursos no navegador |
 
 ## Serviços
 

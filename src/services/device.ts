@@ -15,7 +15,7 @@ export function watchLocation(onFix: (f: Fix) => void, onError: (e: LocationErro
   return () => navigator.geolocation.clearWatch(id)
 }
 
-export const RATES = [1, 2, 4, 6, 10]
+export const RATES = [1, 4, 8, 16]
 const TICK = 0.2
 
 export interface Simulation { stop: () => void; rate: number }
@@ -61,6 +61,7 @@ export function speak(text: string, c: Copilot): void {
   u.rate = c.rate
   s.speak(u)
 }
+export const speaking = () => !!window.speechSynthesis?.speaking
 export const hush = () => window.speechSynthesis?.cancel()
 
 /** Mantém a tela acesa enquanto navega; volta a pedir quando o app reaparece. */
