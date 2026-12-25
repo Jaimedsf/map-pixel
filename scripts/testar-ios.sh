@@ -29,7 +29,7 @@ espera() { for _ in $(seq "$2"); do grep -q "AUTOTESTE $1\|AUTOTESTE FIM" "$LOG"
 sleep 10
 for _ in 1 2 3; do
   xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$ID" >> "$LOG" 2>&1 &
-  for _ in $(seq 60); do grep -q AUTOTESTE "$LOG" && break 2; sleep 1; done
+  for _ in $(seq 120); do grep -q AUTOTESTE "$LOG" && break 2; sleep 1; done
   echo "o app não abriu; tentando de novo"; tail -3 "$LOG"
 done
 espera "mapa desenhado" 150 || { foto 1-sem-mapa; grep "AUTOTESTE\|terminated" "$LOG"; exit 1; }
@@ -38,7 +38,22 @@ espera "plano" 180; sleep 1; foto 2-rota
 espera "PRONTO PARA ANDAR" 60
 TRAJETO=$(grep -m1 "AUTOTESTE TRAJETO" "$LOG" | grep -oE -- '-[0-9.]+,-[0-9.]+')
 # shellcheck disable=SC2086
-[ -n "$TRAJETO" ] && printf '%s\n' $TRAJETO | xcrun simctl location "$SIM" start --speed=14 --interval=1 -
+trajeto() { printf '%s\n' $TRAJETO | xcrun simctl location "$SIM" start --speed=14 --interval=1 -; }
+posicoes() { grep -c '"accuracy"' "$LOG"; }
+# No iOS 18, o simulador às vezes aceita o trajeto e não anda. As tentativas mostram se a falha é dele ou do app.
+tenta() {
+  local nome=$1 antes; shift; antes=$(posicoes); "$@"
+  for _ in $(seq 40); do [ $(($(posicoes) - antes)) -ge 8 ] && break; sleep 1; done
+  echo "GPS por $nome: $(($(posicoes) - antes)) posições"; [ $(($(posicoes) - antes)) -ge 8 ]
+}
+limpo() { xcrun simctl location "$SIM" clear; sleep 2; trajeto; }
+pontos() { for i in $(seq 12); do xcrun simctl location "$SIM" set " -3.72$((150 + i)),-38.5135"; sleep 1; done; }
+pronto() { xcrun simctl location "$SIM" run "Freeway Drive"; }
+if ! { tenta trajeto trajeto || tenta "trajeto depois de limpar" limpo; }; then
+  tenta "pontos soltos" pontos; tenta "percurso pronto da Apple" pronto
+  xcrun simctl spawn "$SIM" log show --last 5m --style compact --predicate 'process == "locationd" AND (eventMessage CONTAINS[c] "mappixel" OR eventMessage CONTAINS[c] "simulat")' 2>/dev/null | tail -300 > "$OUT/gps.txt"
+  foto 3-viagem; echo "o trajeto não andou neste simulador"; exit 1
+fi
 espera "PRONTO PARA FUNDO" 240; foto 3-viagem
 grep -q "FALHA viagem" "$LOG" && { grep "AUTOTESTE\|denied" "$LOG" | grep -v TRAJETO; exit 1; }
 xcrun simctl launch "$SIM" com.apple.Preferences > /dev/null; sleep 40; foto 4-segundo-plano
