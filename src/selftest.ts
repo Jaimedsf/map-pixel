@@ -37,8 +37,15 @@ void (async () => {
     await c.put(k, new Response('abc')); const got = await (await c.match(k))?.text(); await caches.delete('teste')
     if (got !== 'abc') throw new Error(`leu ${got}`)
   })
+  await step('desenho', () => {
+    const g = document.createElement('canvas').getContext('webgl2')
+    if (!g) throw new Error('sem webgl2')
+    const i = g.getExtension('WEBGL_debug_renderer_info'), name = String(g.getParameter(i ? i.UNMASKED_RENDERER_WEBGL : g.RENDERER))
+    g.getExtension('WEBGL_lose_context')?.loseContext()
+    return name
+  })
   say('ditado', 'webkitSpeechRecognition' in window)
-  await step('mapa', () => until('mapa desenhado', () => map().areTilesLoaded() && map().queryRenderedFeatures().length > 50))
+  await step('mapa', () => until('mapa desenhado', () => map().isStyleLoaded() && map().areTilesLoaded() && map().queryRenderedFeatures().length > 50, 90000))
   await step('gps', () => until('primeira posição', () => fixes > 0))
   await step('voz', async () => {
     let quiet = false
