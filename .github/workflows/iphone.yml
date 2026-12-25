@@ -10,7 +10,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compilar:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macos-26, ios: '26' }
+          - { mac: macos-15, ios: '18' }
+          - { mac: macos-15-intel, ios: '18' }
+    name: ${{ matrix.mac }}, iOS ${{ matrix.ios }}
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +30,8 @@ jobs:
       - run: npm test
       - name: Compilar para iPhone, sem assinatura
         run: |
-          xcodebuild -version
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version; xcrun simctl list runtimes
           npm run build:ios
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
           du -sh build/Build/Products/Release-iphoneos/App.app
@@ -33,10 +42,12 @@ jobs:
           npm run build:ios
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet build
       - name: Testar no iPhone simulado
+        env:
+          IOS: ${{ matrix.ios }}
         run: scripts/testar-ios.sh build/Build/Products/Debug-iphonesimulator/App.app resultado
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: resultado
+          name: resultado-${{ matrix.mac }}
           path: resultado
           if-no-files-found: ignore

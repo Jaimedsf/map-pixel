@@ -1,17 +1,18 @@
 #!/bin/bash
-# Instala o app num iPhone simulado e acompanha o autoteste (src/selftest.ts). Uso: testar-ios.sh App.app pasta
+# Instala o app num iPhone simulado e acompanha o autoteste (src/selftest.ts). Uso: [IOS=18] testar-ios.sh App.app pasta
 set -uo pipefail
 APP=$1 OUT=$2 ID=app.mappixel LOG=$2/registro.txt
 mkdir -p "$OUT"; : > "$LOG"
 SIM=$(xcrun simctl list devices available -j | python3 -c "
-import json,sys
+import json,os,sys
 d=json.load(sys.stdin)['devices']
-l=[(k,x) for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
-k,x=sorted(l,key=lambda t:([int(n) for n in t[0].split('iOS-')[1].split('-')],'Pro' in t[1]['name']))[-1]
+l=[(k,x) for k,v in d.items() if 'iOS-'+os.environ.get('IOS','') in k for x in v if x['name'].startswith('iPhone')]
+k,x=sorted(l,key=lambda t:([int(n) for n in t[0].split('iOS-')[1].split('-')],'Pro' not in t[1]['name']))[-1]
 print(k,x['name'],file=sys.stderr);print(x['udid'])")
 xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
 xcrun simctl install "$SIM" "$APP" || exit 1
 xcrun simctl privacy "$SIM" grant location "$ID"
+xcrun simctl privacy "$SIM" grant location com.apple.mobilesafari
 # Latitude negativa: "--" impede que ela seja lida como opção.
 xcrun simctl location "$SIM" set -- -3.7215,-38.5135 || printf '%s\n' -3.7215,-38.5135 -3.72151,-38.5135 | xcrun simctl location "$SIM" start --speed=1 -
 INICIO=$(date '+%Y-%m-%d %H:%M:%S')
