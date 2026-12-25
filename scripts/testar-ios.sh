@@ -12,6 +12,20 @@ k,x=sorted(l,key=lambda t:([int(n) for n in t[0].split('iOS-')[1].split('-')],'P
 print(k,x['name'],file=sys.stderr);print(x['udid'])")
 xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
 xcrun simctl install "$SIM" "$APP" || exit 1
+# App de comparação, usado só se o GPS do nosso não andar.
+C=$(mktemp -d)/Controle.app; mkdir -p "$C"
+cat > "$C/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.mappixel.controle</string><key>CFBundleExecutable</key><string>Controle</string>
+<key>CFBundleName</key><string>Controle</string><key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>1</string>
+<key>MinimumOSVersion</key><string>16.0</string><key>UILaunchScreen</key><dict/>
+<key>NSLocationWhenInUseUsageDescription</key><string>teste</string><key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>teste</string>
+</dict></plist>
+P
+xcrun -sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios16.0-simulator" "$(dirname "$0")/gps-controle.swift" -o "$C/Controle" \
+  && codesign -s - "$C" && xcrun simctl install "$SIM" "$C" && xcrun simctl privacy "$SIM" grant location-always app.mappixel.controle || echo "sem app de comparação"
 # A permissão só vale com certeza depois de reiniciar o simulador.
 xcrun simctl privacy "$SIM" grant location-always "$ID"
 xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
@@ -51,8 +65,11 @@ pontos() { for i in $(seq 12); do xcrun simctl location "$SIM" set " -3.72$((150
 pronto() { xcrun simctl location "$SIM" run "Freeway Drive"; }
 if ! { tenta trajeto trajeto || tenta "trajeto depois de limpar" limpo; }; then
   tenta "pontos soltos" pontos; tenta "percurso pronto da Apple" pronto
-  xcrun simctl spawn "$SIM" log show --last 5m --style compact --predicate 'process == "locationd" AND (eventMessage CONTAINS[c] "mappixel" OR eventMessage CONTAINS[c] "simulat")' 2>/dev/null | tail -300 > "$OUT/gps.txt"
-  foto 3-viagem; echo "o trajeto não andou neste simulador"; exit 1
+  foto 3-viagem
+  trajeto; xcrun simctl launch --console-pty "$SIM" app.mappixel.controle > "$OUT/controle.txt" 2>&1 &
+  sleep 60; echo "app de comparação: $(grep -c "CONTROLE posição" "$OUT/controle.txt") posições"; head -5 "$OUT/controle.txt"
+  xcrun simctl spawn "$SIM" log show --start "$INICIO" --style compact --predicate '(process == "locationd" OR process == "App") AND subsystem BEGINSWITH "com.apple.locationd" AND eventMessage CONTAINS[c] "mappixel"' 2>/dev/null | head -1500 > "$OUT/gps.txt"
+  echo "o trajeto não andou neste simulador"; exit 1
 fi
 espera "PRONTO PARA FUNDO" 240; foto 3-viagem
 grep -q "FALHA viagem" "$LOG" && { grep "AUTOTESTE\|denied" "$LOG" | grep -v TRAJETO; exit 1; }
