@@ -29,6 +29,20 @@ xcrun -sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-i
 # A permissão só vale com certeza depois de reiniciar o simulador.
 xcrun simctl privacy "$SIM" grant location-always "$ID"
 xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
+# Mede o GPS do próprio simulador com o app de comparação. Sem ele aberto de verdade, o resultado não vale.
+controle() {
+  local f="$OUT/controle-$1.txt" antes; : > "$f"
+  for _ in 1 2 3; do
+    xcrun simctl launch --console-pty --terminate-running-process "$SIM" app.mappixel.controle >> "$f" 2>&1 &
+    for _ in $(seq 90); do grep -q "CONTROLE permissão" "$f" && break 2; sleep 1; done
+  done
+  grep -q "CONTROLE permissão" "$f" || { echo "comparação ($1): o app não abriu, sem conclusão"; return; }
+  printf '%s\n' -3.7215,-38.5135 -3.7415,-38.5135 | xcrun simctl location "$SIM" start --speed=14 --interval=1 -
+  sleep 3; antes=$(grep -c "CONTROLE posição" "$f"); sleep 30
+  echo "comparação ($1): $(($(grep -c "CONTROLE posição" "$f") - antes)) posições em 30 s; $(grep -m1 "CONTROLE permissão" "$f" | tr -d '\r')"
+  xcrun simctl terminate "$SIM" app.mappixel.controle; xcrun simctl location "$SIM" clear
+}
+sleep 10; controle antes
 # Pela entrada padrão, a latitude negativa não é confundida com uma opção.
 printf '%s\n' -3.7215,-38.5135 -3.72151,-38.5135 | xcrun simctl location "$SIM" start --speed=0.1 --interval=1 -
 INICIO=$(date '+%Y-%m-%d %H:%M:%S')
@@ -66,8 +80,7 @@ pronto() { xcrun simctl location "$SIM" run "Freeway Drive"; }
 if ! { tenta trajeto trajeto || tenta "trajeto depois de limpar" limpo; }; then
   tenta "pontos soltos" pontos; tenta "percurso pronto da Apple" pronto
   foto 3-viagem
-  trajeto; xcrun simctl launch --console-pty "$SIM" app.mappixel.controle > "$OUT/controle.txt" 2>&1 &
-  sleep 60; echo "app de comparação: $(grep -c "CONTROLE posição" "$OUT/controle.txt") posições"; head -5 "$OUT/controle.txt"
+  controle depois
   xcrun simctl spawn "$SIM" log show --start "$INICIO" --style compact --predicate '(process == "locationd" OR process == "App") AND subsystem BEGINSWITH "com.apple.locationd" AND eventMessage CONTAINS[c] "mappixel"' 2>/dev/null | head -1500 > "$OUT/gps.txt"
   echo "o trajeto não andou neste simulador"; exit 1
 fi
