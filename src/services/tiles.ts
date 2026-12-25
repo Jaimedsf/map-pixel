@@ -20,7 +20,9 @@ export const tileOf = ([lon, lat]: LngLat, z = MAX_ZOOM): [number, number] => {
 
 // ---------- armazenamento ----------
 const NAME = 'mapa-v1'
-const keyOf = (t: Tile) => `${location.origin}/_mapa/${t.join('/')}`
+// O armazenamento só aceita endereços https, e o app de iPhone usa um endereço próprio.
+const HOME = __IOS__ ? 'https://map-pixel.vercel.app' : globalThis.location?.origin
+const keyOf = (t: Tile) => `${HOME}/_mapa/${t.join('/')}`
 let opened: Promise<Cache | null> | undefined
 const open = () => (opened ??= 'caches' in globalThis ? caches.open(NAME).catch(() => null) : Promise.resolve(null))
 

@@ -1,0 +1,72 @@
+/** Roda só no simulador do GitHub: percorre o app sozinho e escreve o resultado no registro. */
+import { Device } from './services/native'
+import { decodePolyline6 } from './nav/geo'
+
+const say = (k: string, v: unknown) => console.log(`AUTOTESTE ${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const text = (s: string) => document.querySelector<HTMLElement>(s)?.innerText.replace(/\s+/g, ' ').trim() ?? ''
+async function until(name: string, ok: () => unknown, ms = 45000) {
+  const start = performance.now()
+  while (!ok()) { if (performance.now() - start > ms) throw new Error(`demorou demais: ${name}`); await wait(200) }
+  say(name, `ok em ${Math.round(performance.now() - start)} ms`)
+}
+const step = async (name: string, fn: () => unknown) => { try { say(name, (await fn()) ?? 'ok') } catch (e) { say(`FALHA ${name}`, String(e)) } }
+const map = () => (window as any).__map
+
+window.addEventListener('error', (e) => say('FALHA erro na página', e.message))
+window.addEventListener('unhandledrejection', (e) => say('FALHA promessa', String(e.reason)))
+
+// Mostra o trajeto calculado, para o simulador andar por ele.
+const plain = window.fetch.bind(window)
+window.fetch = async (...a) => {
+  const r = await plain(...a)
+  if (String(a[0]).endsWith('/route')) void r.clone().json().then((j) => {
+    const all = decodePolyline6(j.trip.legs[0].shape), every = Math.ceil(all.length / 90)
+    say('TRAJETO', all.filter((_, i) => i % every === 0 || i === all.length - 1).map(([lon, lat]) => `${lat.toFixed(6)},${lon.toFixed(6)}`).join(' '))
+  }).catch(() => {})
+  return r
+}
+
+let fixes = 0, hidden = 0, speed = 0
+void Device.addListener('location', (p) => { fixes++; speed = p.speed ?? 0; if (document.visibilityState === 'hidden') hidden++ })
+
+void (async () => {
+  say('endereço', location.origin)
+  await step('armazenamento', async () => {
+    const c = await caches.open('teste'), k = 'https://map-pixel.vercel.app/_teste'
+    await c.put(k, new Response('abc')); const got = await (await c.match(k))?.text(); await caches.delete('teste')
+    if (got !== 'abc') throw new Error(`leu ${got}`)
+  })
+  say('ditado', 'webkitSpeechRecognition' in window)
+  await step('mapa', () => until('mapa desenhado', () => map().areTilesLoaded() && map().queryRenderedFeatures().length > 50))
+  await step('gps', () => until('primeira posição', () => fixes > 0))
+  await step('voz', async () => {
+    let quiet = false
+    const l = await Device.addListener('quiet', () => { quiet = true })
+    const { voice } = await Device.speak({ text: 'Vire à direita.', pitch: 1, rate: 1, wait: false })
+    say('voz escolhida', voice || 'nenhuma em pt-BR')
+    await until('fala terminou', () => quiet, 20000); await l.remove()
+  })
+  await step('rota', async () => {
+    map().fire('contextmenu', { lngLat: { toArray: () => [-38.527, -3.7275] }, point: { x: 1, y: 1 } })
+    await until('lugar', () => document.querySelector('#b-route')); document.querySelector<HTMLElement>('#b-route')!.click()
+    await until('caminho salvo', () => text('#sheet').includes('Mapa do caminho salvo'), 90000)
+    say('plano', text('#sheet'))
+  })
+  await wait(4000)
+  await step('viagem', async () => {
+    document.querySelector<HTMLElement>('#b-go')!.click()
+    await until('placa de curva', () => text('#turn'))
+    say('PRONTO PARA ANDAR', '')
+    await until('andando', () => speed > 5, 60000)
+    await wait(8000)
+    say('painel', `${text('#turn')} | ${text('#kmh')} | ${text('#sheet')}`)
+    say('PRONTO PARA FUNDO', '')
+    await until('foi para o fundo', () => document.visibilityState === 'hidden', 60000)
+    await until('voltou', () => document.visibilityState === 'visible', 120000)
+    say('posições recebidas em segundo plano', hidden)
+    if (hidden < 10) throw new Error('parou em segundo plano')
+    say('painel depois', `${text('#turn')} | ${text('#sheet')}`)
+  })
+  say('FIM', '')
+})()

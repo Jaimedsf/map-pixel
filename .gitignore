@@ -1,4 +1,5 @@
 node_modules
 dist
+dist-ios
 .DS_Store
 e2e/shots

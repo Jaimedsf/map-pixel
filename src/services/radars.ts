@@ -6,7 +6,10 @@ export interface RadarOnRoute extends Radar { along: number }
 
 /** Lista do Brasil inteiro, que vem junto com o app e fica no aparelho. Atualizada toda semana. */
 let all: Promise<{ date: string; radars: Radar[] }> | undefined
-export const loadRadars = () => (all ??= fetch('/radares.json').then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() })
+const read = (url: string, init?: RequestInit) => fetch(url, init).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() })
+/** O app de iPhone busca a lista da semana no site; sem internet, usa a que veio com ele. */
+const latest = () => __IOS__ ? read('https://map-pixel.vercel.app/radares.json', { signal: AbortSignal.timeout(6000) }).catch(() => read('/radares.json')) : read('/radares.json')
+export const loadRadars = () => (all ??= latest()
   .then((j) => ({ date: j.data as string, radars: (j.radares as [number, number, number][]).map(([x, y, k]) => ({ at: [x, y] as LngLat, kmh: k || null })) }))
   .catch((e) => { all = undefined; throw e }))
 

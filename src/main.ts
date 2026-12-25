@@ -45,7 +45,7 @@ $('#ui').innerHTML = `
 let start: { at: LngLat; zoom: number } = { at: [-38.5135, -3.7215], zoom: 15.6 }
 try { const s = JSON.parse(store.get('view') ?? ''); if (Array.isArray(s.at) && s.at.every(Number.isFinite) && Number.isFinite(s.zoom)) start = s } catch { /* primeira visita */ }
 const view = new MapView($('#map'), start.at, start.zoom, theme)
-if (import.meta.env.DEV || location.hash === '#teste') (window as any).__map = view.map
+if (import.meta.env.DEV || __SELFTEST__ || location.hash === '#teste') (window as any).__map = view.map
 
 // ---------- aparência ----------
 function applyTheme() {
@@ -266,7 +266,7 @@ function loadLimits(n: Nav, r: Route) {
 
 function navigate(simulated: boolean) {
   if (!route || !place) return
-  const wake = keepAwake()
+  const wake = keepAwake(!simulated)
   const n: Nav = (nav = { radars: onRoute, warned: null, told: null, sim: null, route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: knownLimits, simulated, rate: 1, rerouting: false, retryAt: 0, seen: Date.now(), lost: false, stop: wake })
   loadLimits(n, route)
   document.body.classList.add('nav')
@@ -520,7 +520,7 @@ view.map.on('moveend', () => {
 })
 
 // ---------- atualização do app ----------
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (!__IOS__ && import.meta.env.PROD && 'serviceWorker' in navigator) {
   const sw = navigator.serviceWorker
   const updating = !!sw.controller
   // Uma versão nova assume sozinha, mas nunca no meio de uma viagem ou de uma busca.
@@ -556,3 +556,5 @@ if (open) {
     if (id === request) void plan()
   })
 }
+
+if (__SELFTEST__) void import('./selftest')

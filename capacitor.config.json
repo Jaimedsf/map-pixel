@@ -1,0 +1,7 @@
+{
+  "appId": "app.mappixel",
+  "appName": "Map Pixel",
+  "webDir": "dist-ios",
+  "backgroundColor": "#262a25",
+  "ios": { "contentInset": "never", "scrollEnabled": false }
+}

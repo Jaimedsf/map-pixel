@@ -1,0 +1,42 @@
+name: App de iPhone
+on:
+  push:
+    branches: [claude/iphone-app]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compilar:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Compilar para iPhone, sem assinatura
+        run: |
+          xcodebuild -version
+          npm run build:ios
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+          du -sh build/Build/Products/Release-iphoneos/App.app
+      - name: Compilar para o simulador, com autoteste
+        env:
+          SELFTEST: '1'
+        run: |
+          npm run build:ios
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet build
+      - name: Testar no iPhone simulado
+        run: scripts/testar-ios.sh build/Build/Products/Debug-iphonesimulator/App.app resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultado
+          path: resultado
+          if-no-files-found: ignore
