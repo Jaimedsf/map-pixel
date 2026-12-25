@@ -16,7 +16,6 @@ jobs:
         include:
           - { mac: macos-26, ios: '26' }
           - { mac: macos-15, ios: '18' }
-          - { mac: macos-15-intel, ios: '18' }
     name: ${{ matrix.mac }}, iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 35

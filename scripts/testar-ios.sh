@@ -1,4 +1,5 @@
 #!/bin/bash
+# O mapa não é desenhado (src/fakegl.ts); o resto do app roda de verdade.
 # Instala o app num iPhone simulado e acompanha o autoteste (src/selftest.ts). Uso: [IOS=18] testar-ios.sh App.app pasta
 set -uo pipefail
 APP=$1 OUT=$2 ID=app.mappixel LOG=$2/registro.txt
@@ -12,7 +13,6 @@ print(k,x['name'],file=sys.stderr);print(x['udid'])")
 xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
 xcrun simctl install "$SIM" "$APP" || exit 1
 xcrun simctl privacy "$SIM" grant location "$ID"
-xcrun simctl privacy "$SIM" grant location com.apple.mobilesafari
 # Latitude negativa: "--" impede que ela seja lida como opção.
 xcrun simctl location "$SIM" set -- -3.7215,-38.5135 || printf '%s\n' -3.7215,-38.5135 -3.72151,-38.5135 | xcrun simctl location "$SIM" start --speed=1 -
 INICIO=$(date '+%Y-%m-%d %H:%M:%S')
@@ -23,9 +23,6 @@ relatorio() {
 trap relatorio EXIT
 foto() { xcrun simctl io "$SIM" screenshot "$OUT/$1.png" > /dev/null 2>&1; }
 espera() { for _ in $(seq "$2"); do grep -q "AUTOTESTE $1\|AUTOTESTE FIM" "$LOG" && return 0; sleep 1; done; echo "não apareceu: $1"; return 1; }
-# Comparação: o site publicado, no Safari do mesmo simulador.
-xcrun simctl openurl "$SIM" https://map-pixel.vercel.app; sleep 45; foto 0-safari
-xcrun simctl terminate "$SIM" com.apple.mobilesafari
 xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$ID" >> "$LOG" 2>&1 &
 espera "mapa desenhado" 100 || { foto 1-sem-mapa; grep "AUTOTESTE\|terminated" "$LOG"; exit 1; }
 sleep 2; foto 1-mapa

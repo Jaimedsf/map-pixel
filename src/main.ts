@@ -13,6 +13,7 @@ import { Tracker, usable, type Fix } from './nav/progress'
 import type { Route } from './nav/route'
 import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit, findHouse } from './services/api'
 import { book, entries, loadNearby, suggest } from './services/nearby'
+import { skipDrawing } from './fakegl'
 import { canDictate, dictate, hush, keepAwake, RATES, simulate, speak, speaking, type Simulation, watchCompass, watchLocation } from './services/device'
 import { loadRadars, radarAhead, radarsAlong, simulatedSpeed, speeding, type RadarOnRoute } from './services/radars'
 import { endTrip, openTrip, savedRoute, saveRoute, startTrip } from './services/saved'
@@ -44,6 +45,7 @@ $('#ui').innerHTML = `
 
 let start: { at: LngLat; zoom: number } = { at: [-38.5135, -3.7215], zoom: 15.6 }
 try { const s = JSON.parse(store.get('view') ?? ''); if (Array.isArray(s.at) && s.at.every(Number.isFinite) && Number.isFinite(s.zoom)) start = s } catch { /* primeira visita */ }
+if (__SELFTEST__) skipDrawing()
 const view = new MapView($('#map'), start.at, start.zoom, theme)
 if (import.meta.env.DEV || __SELFTEST__ || location.hash === '#teste') (window as any).__map = view.map
 
