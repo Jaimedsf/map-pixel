@@ -12,9 +12,11 @@ k,x=sorted(l,key=lambda t:([int(n) for n in t[0].split('iOS-')[1].split('-')],'P
 print(k,x['name'],file=sys.stderr);print(x['udid'])")
 xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
 xcrun simctl install "$SIM" "$APP" || exit 1
-xcrun simctl privacy "$SIM" grant location "$ID"
-# Latitude negativa: "--" impede que ela seja lida como opção.
-xcrun simctl location "$SIM" set -- -3.7215,-38.5135 || printf '%s\n' -3.7215,-38.5135 -3.72151,-38.5135 | xcrun simctl location "$SIM" start --speed=1 -
+# A permissão só vale com certeza depois de reiniciar o simulador.
+xcrun simctl privacy "$SIM" grant location-always "$ID"
+xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
+# Pela entrada padrão, a latitude negativa não é confundida com uma opção.
+printf '%s\n' -3.7215,-38.5135 -3.72151,-38.5135 | xcrun simctl location "$SIM" start --speed=0.1 --interval=1 -
 INICIO=$(date '+%Y-%m-%d %H:%M:%S')
 relatorio() {
   cp ~/Library/Logs/DiagnosticReports/*.ips "$OUT/" 2>/dev/null
@@ -32,6 +34,7 @@ TRAJETO=$(grep -m1 "AUTOTESTE TRAJETO" "$LOG" | grep -oE -- '-[0-9.]+,-[0-9.]+')
 # shellcheck disable=SC2086
 [ -n "$TRAJETO" ] && printf '%s\n' $TRAJETO | xcrun simctl location "$SIM" start --speed=14 --interval=1 -
 espera "PRONTO PARA FUNDO" 90; foto 3-viagem
+grep -q "FALHA viagem" "$LOG" && { grep "AUTOTESTE\|denied" "$LOG" | grep -v TRAJETO; exit 1; }
 xcrun simctl launch "$SIM" com.apple.Preferences > /dev/null; sleep 40; foto 4-segundo-plano
 xcrun simctl launch "$SIM" "$ID" > /dev/null; sleep 4; foto 5-de-volta
 espera "FIM" 60

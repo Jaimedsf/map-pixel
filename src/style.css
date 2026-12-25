@@ -99,7 +99,7 @@ body.nav #toast { top: calc(var(--top) + 96px) }
 .rates [aria-pressed=true] { background: var(--accent); color: var(--bg); border-color: var(--accent) }
 [data-panel=nav] #sheet .stats { padding: 0 }
 [data-panel=nav] #sheet .stats b { font-size: 1.1em }
-[data-panel=nav] .maplibregl-ctrl-top-left { top: calc(env(safe-area-inset-top) + 104px) }
+[data-panel=nav] #map .maplibregl-ctrl-top-left { top: calc(env(safe-area-inset-top) + 104px) }
 #speed { position: fixed; z-index: 2; left: var(--gap); bottom: calc(var(--bottom) + 88px); display: grid; gap: 8px; justify-items: center }
 #limit { width: 54px; height: 54px; border-radius: 50%; border: 6px solid #d3222a; background: #fff; color: #111; display: grid; place-items: center; font: 700 20px/1 system-ui, sans-serif }
 #kmh { width: 62px; height: 62px; border-radius: var(--radius); background: var(--bg); border: 2px solid var(--line); display: grid; place-content: center; text-align: center; line-height: 1 }
@@ -113,7 +113,7 @@ body:not([data-panel=home], [data-panel=nav], [data-panel=characters]) .pointer 
 [data-world=arcade] .pointer { width: 54px; height: 54px }
 .flag { width: 42px; height: 42px; pointer-events: none }
 .pointer svg, .flag svg { width: 100%; height: 100%; display: block; overflow: visible }
-.maplibregl-ctrl-top-left { top: env(safe-area-inset-top) }
+#map .maplibregl-ctrl-top-left { top: env(safe-area-inset-top) }
 .maplibregl-ctrl-attrib { color: #222; font-size: 11px }
 [data-world=devastada] #map::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(#0000 55%, #000a), repeating-linear-gradient(#0000 0 2px, #0003 2px 4px) }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none } }

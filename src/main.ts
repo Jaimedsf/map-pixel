@@ -493,7 +493,7 @@ function locate(asked: boolean) {
     first = false
   }, (e) => {
     if (e === 'denied') { me = null; stopWatch() }
-    if (e === 'denied' || asked) toast(e === 'denied' ? 'Localização bloqueada. Libere nos ajustes do navegador para navegar.' : 'Ainda sem sinal de GPS.')
+    if (e === 'denied' || asked) toast(e === 'denied' ? `Localização bloqueada. Libere ${__IOS__ ? 'em Ajustes → Map Pixel → Localização' : 'nos ajustes do navegador'} para navegar.` : 'Ainda sem sinal de GPS.')
   })
 }
 on('#b-worlds', worlds)

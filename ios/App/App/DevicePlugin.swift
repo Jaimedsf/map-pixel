@@ -72,7 +72,7 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
         switch location.authorizationStatus {
         case .notDetermined: location.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways: location.startUpdatingLocation()
-        default: notifyListeners("locationError", data: ["denied": true])
+        default: notifyListeners("locationError", data: ["denied": true, "status": location.authorizationStatus.rawValue])
         }
     }
 
@@ -92,7 +92,10 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
     public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         // locationUnknown é passageiro: o iPhone continua tentando sozinho.
         guard (error as? CLError)?.code != .locationUnknown else { return }
-        notifyListeners("locationError", data: ["denied": (error as? CLError)?.code == .denied])
+        notifyListeners("locationError", data: [
+            "denied": (error as? CLError)?.code == .denied,
+            "status": location.authorizationStatus.rawValue, "code": (error as NSError).code
+        ])
     }
 
     public func locationManager(_ manager: CLLocationManager, didUpdateHeading heading: CLHeading) {
