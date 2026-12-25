@@ -297,7 +297,12 @@ function navigate(simulated: boolean) {
   }
   else {
     if (me) navFix(me)
+    let tick = Date.now()
     const watch = setInterval(() => {
+      // Ao voltar do segundo plano, as posições guardadas ainda vão chegar: dá um tempo antes de avisar.
+      const slept = Date.now() - tick > 5000
+      tick = Date.now()
+      if (slept) { n.seen = tick; return }
       // Parado no sinal, alguns aparelhos deixam de mandar posição: só avisa se estava andando.
       if (!n.lost && (me?.speed ?? 0) > 2 && Date.now() - n.seen > 12000) { n.lost = true; $('#turn').classList.add('lost'); $('#slow').hidden = true; toast('Sinal de GPS fraco. Siga a via até ele voltar.') }
     }, 2000)
