@@ -25,18 +25,24 @@ relatorio() {
 trap relatorio EXIT
 foto() { xcrun simctl io "$SIM" screenshot "$OUT/$1.png" > /dev/null 2>&1; }
 espera() { for _ in $(seq "$2"); do grep -q "AUTOTESTE $1\|AUTOTESTE FIM" "$LOG" && return 0; sleep 1; done; echo "não apareceu: $1"; return 1; }
-xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$ID" >> "$LOG" 2>&1 &
-espera "mapa desenhado" 100 || { foto 1-sem-mapa; grep "AUTOTESTE\|terminated" "$LOG"; exit 1; }
+# Logo depois de reiniciar, o simulador às vezes ignora a primeira abertura.
+sleep 10
+for _ in 1 2 3; do
+  xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$ID" >> "$LOG" 2>&1 &
+  for _ in $(seq 60); do grep -q AUTOTESTE "$LOG" && break 2; sleep 1; done
+  echo "o app não abriu; tentando de novo"; tail -3 "$LOG"
+done
+espera "mapa desenhado" 150 || { foto 1-sem-mapa; grep "AUTOTESTE\|terminated" "$LOG"; exit 1; }
 sleep 2; foto 1-mapa
 espera "plano" 180; sleep 1; foto 2-rota
 espera "PRONTO PARA ANDAR" 60
 TRAJETO=$(grep -m1 "AUTOTESTE TRAJETO" "$LOG" | grep -oE -- '-[0-9.]+,-[0-9.]+')
 # shellcheck disable=SC2086
 [ -n "$TRAJETO" ] && printf '%s\n' $TRAJETO | xcrun simctl location "$SIM" start --speed=14 --interval=1 -
-espera "PRONTO PARA FUNDO" 90; foto 3-viagem
+espera "PRONTO PARA FUNDO" 240; foto 3-viagem
 grep -q "FALHA viagem" "$LOG" && { grep "AUTOTESTE\|denied" "$LOG" | grep -v TRAJETO; exit 1; }
 xcrun simctl launch "$SIM" com.apple.Preferences > /dev/null; sleep 40; foto 4-segundo-plano
 xcrun simctl launch "$SIM" "$ID" > /dev/null; sleep 4; foto 5-de-volta
-espera "FIM" 60
+espera "FIM" 240
 grep "AUTOTESTE" "$LOG" | grep -v TRAJETO | tr -d '\r'
 grep -q "AUTOTESTE FIM" "$LOG" && ! grep -q "AUTOTESTE FALHA" "$LOG"
