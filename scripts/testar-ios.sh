@@ -31,6 +31,7 @@ xcrun simctl privacy "$SIM" grant location-always "$ID"
 xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
 # Mede o GPS do próprio simulador com o app de comparação. Sem ele aberto de verdade, o resultado não vale.
 controle() {
+  ANDOU=
   local f="$OUT/controle-$1.txt" antes; : > "$f"
   for _ in 1 2 3; do
     xcrun simctl launch --console-pty --terminate-running-process "$SIM" app.mappixel.controle >> "$f" 2>&1 &
@@ -39,10 +40,11 @@ controle() {
   grep -q "CONTROLE permissão" "$f" || { echo "comparação ($1): o app não abriu, sem conclusão"; return; }
   printf '%s\n' -3.7215,-38.5135 -3.7415,-38.5135 | xcrun simctl location "$SIM" start --speed=14 --interval=1 -
   sleep 3; antes=$(grep -c "CONTROLE posição" "$f"); sleep 30
-  echo "comparação ($1): $(($(grep -c "CONTROLE posição" "$f") - antes)) posições em 30 s; $(grep -m1 "CONTROLE permissão" "$f" | tr -d '\r')"
+  ANDOU=$(($(grep -c "CONTROLE posição" "$f") - antes))
+  echo "comparação ($1): $ANDOU posições em 30 s; $(grep -m1 "CONTROLE permissão" "$f" | tr -d '\r')"
   xcrun simctl terminate "$SIM" app.mappixel.controle; xcrun simctl location "$SIM" clear
 }
-sleep 10; controle antes
+sleep 10; controle antes; ANTES=$ANDOU
 # Pela entrada padrão, a latitude negativa não é confundida com uma opção.
 printf '%s\n' -3.7215,-38.5135 -3.72151,-38.5135 | xcrun simctl location "$SIM" start --speed=0.1 --interval=1 -
 INICIO=$(date '+%Y-%m-%d %H:%M:%S')
@@ -82,7 +84,11 @@ if ! { tenta trajeto trajeto || tenta "trajeto depois de limpar" limpo; }; then
   foto 3-viagem
   controle depois
   xcrun simctl spawn "$SIM" log show --start "$INICIO" --style compact --predicate '(process == "locationd" OR process == "App") AND subsystem BEGINSWITH "com.apple.locationd" AND eventMessage CONTAINS[c] "mappixel"' 2>/dev/null | head -1500 > "$OUT/gps.txt"
-  echo "o trajeto não andou neste simulador"; exit 1
+  # Só é defeito do simulador se o app de comparação abriu e também ficou parado, antes e depois do nosso.
+  if [ "$ANTES" = 0 ] && [ "$ANDOU" = 0 ] && [ "$(grep "AUTOTESTE FALHA" "$LOG" | grep -vc "demorou demais: andando")" = 0 ]; then
+    echo "::warning::Viagem NÃO testada: o GPS deste simulador não anda nem no app de comparação. O resto passou."; exit 0
+  fi
+  echo "o trajeto não andou, e a comparação não culpa o simulador"; exit 1
 fi
 espera "PRONTO PARA FUNDO" 240; foto 3-viagem
 grep -q "FALHA viagem" "$LOG" && { grep "AUTOTESTE\|denied" "$LOG" | grep -v TRAJETO; exit 1; }

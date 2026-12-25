@@ -50,7 +50,13 @@ void (async () => {
   await step('rota', async () => {
     map().fire('contextmenu', { lngLat: { toArray: () => [-38.527, -3.7275] }, point: { x: 1, y: 1 } })
     await until('lugar', () => document.querySelector('#b-route')); document.querySelector<HTMLElement>('#b-route')!.click()
-    await until('caminho salvo', () => text('#sheet').includes('Mapa do caminho salvo'), 90000)
+    let tries = 1
+    await until('caminho salvo', () => {
+      // Se o serviço de rotas falhar, o botão volta: toca de novo, como uma pessoa faria.
+      const again = document.querySelector<HTMLButtonElement>('#b-route')
+      if (again && !again.disabled && tries < 3) { say('rota sem resposta, tentativa', ++tries); say('aviso na tela', text('#toast')); again.click() }
+      return text('#sheet').includes('Mapa do caminho salvo')
+    }, 120000)
     say('plano', text('#sheet'))
   })
   await wait(4000)
