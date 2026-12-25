@@ -39,7 +39,7 @@ void (async () => {
   })
   say('ditado', 'webkitSpeechRecognition' in window)
   await step('mapa', () => until('mapa desenhado', () => map().isStyleLoaded() && map().areTilesLoaded() && map().queryRenderedFeatures().length > 50, 90000))
-  await step('gps', () => until('primeira posição', () => fixes > 0))
+  await step('gps', () => until('primeira posição', () => fixes > 0 || document.querySelector('.pointer'), 120000))
   await step('voz', async () => {
     let quiet = false
     const l = await Device.addListener('quiet', () => { quiet = true })

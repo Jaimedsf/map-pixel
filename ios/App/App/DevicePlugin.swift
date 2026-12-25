@@ -63,6 +63,8 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
             UIApplication.shared.isIdleTimerDisabled = on
             self.location.allowsBackgroundLocationUpdates = on && real
             self.location.showsBackgroundLocationIndicator = on && real
+            // Se o iPhone tiver parado de mandar posições, a viagem recomeça a recebê-las.
+            if on && real { self.location.stopUpdatingLocation(); self.begin() }
             call.resolve()
         }
     }
