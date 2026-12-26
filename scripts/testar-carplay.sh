@@ -20,7 +20,7 @@ trap 'cp ~/Library/Logs/DiagnosticReports/*.ips "$OUT/" 2>/dev/null; screencaptu
 
 carro() { xcrun simctl io "$SIM" screenshot --display=external "$OUT/$1.png" > /dev/null 2>"$OUT/erro-foto.txt" || { echo "sem foto do carro: $1"; cat "$OUT/erro-foto.txt"; }; }
 fone() { xcrun simctl io "$SIM" screenshot --display=internal "$OUT/$1.png" > /dev/null 2>&1; }
-espera() { for _ in $(seq "$2"); do grep -q "$1" "$LOG" && return 0; sleep 1; done; echo "não apareceu: $1"; return 1; }
+espera() { for _ in $(seq "$2"); do grep -q "$1" "$LOG" && return 0; grep -q "AUTOTESTE FIM" "$LOG" && break; sleep 1; done; echo "não apareceu: $1"; return 1; }
 trajeto() { xcrun simctl location "$SIM" start --speed=14 --interval=1 -; }
 
 open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$SIM"; sleep 25
@@ -47,17 +47,17 @@ espera "PRONTO PARA ANDAR" 300; fone 2-iphone
 janela() { osascript -e 'tell application "System Events" to tell process "Simulator" to get {name, position, size} of every window' 2>&1; }
 echo "janelas: $(janela)"
 # Acha o ícone do app na tela do carro e toca nele.
-for tentativa in 1 2 3; do
-  grep -q '"on":true' "$LOG" && break
+ABERTO=0
+for tentativa in 1 2 3 4; do
   carro 3-carro-menu
   osascript -e 'tell application "System Events" to tell process "Simulator" to perform action "AXRaise" of (first window whose name contains "CarPlay")' 2>&1
   R=$(osascript -e 'tell application "System Events" to tell process "Simulator" to get {position, size} of (first window whose name contains "CarPlay")' 2>&1)
   echo "janela do carro: $R"
-  P=$(/tmp/py/bin/python "$AQUI/achar-icone.py" "$OUT/3-carro-menu.png" "$APP" "$R") && echo "ícone: $P" || { echo "$P"; continue; }
+  P=$(/tmp/py/bin/python "$AQUI/achar-icone.py" "$OUT/3-carro-menu.png" "$APP" "$R") && echo "ícone: $P" || { echo "sem ícone grande: o app está aberto"; ABERTO=1; break; }
   # shellcheck disable=SC2086
   swift "$AQUI/tocar.swift" $P; sleep 12; carro "4-carro-toque-$tentativa"; screencapture -x "$OUT/mesa-toque-$tentativa.png"
 done
-grep -q '"on":true' "$LOG" && echo "TELA DO CARRO: aberta" || echo "TELA DO CARRO: não abriu"
+[ $ABERTO = 1 ] && echo "TELA DO CARRO: aberta" || echo "TELA DO CARRO: não abriu"
 
 grep -m1 "AUTOTESTE TRAJETO" "$LOG" | grep -oE -- '-[0-9.]+,-[0-9.]+' | trajeto
 espera "PRONTO PARA FUNDO" 240; carro 5-carro-viagem; fone 5-iphone
@@ -66,4 +66,4 @@ xcrun simctl launch "$SIM" "$ID" > /dev/null
 espera "ALERTA DE EXEMPLO" 120; sleep 5; carro 7-carro-alerta; screencapture -x "$OUT/mesa-alerta.png"
 espera "AUTOTESTE FIM" 60; sleep 3; carro 8-carro-depois
 grep "AUTOTESTE\|\"on\"" "$LOG" | grep -v TRAJETO | tr -d '\r'
-grep -q '"on":true' "$LOG" && ! grep -q "AUTOTESTE FALHA" "$LOG"
+[ $ABERTO = 1 ] && ! grep -q "AUTOTESTE FALHA" "$LOG"

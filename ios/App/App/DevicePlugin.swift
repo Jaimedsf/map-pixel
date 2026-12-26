@@ -21,6 +21,7 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
     private let location = CLLocationManager()
     private let voice = AVSpeechSynthesizer()
     private var wanted = false
+    private var retries = 0
 
     override public func load() {
         location.delegate = self
@@ -84,6 +85,7 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
     public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { begin() }
 
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        retries = 0
         for l in locations where l.horizontalAccuracy >= 0 {
             var fix: [String: Any] = [
                 "lon": l.coordinate.longitude, "lat": l.coordinate.latitude, "accuracy": l.horizontalAccuracy
@@ -97,6 +99,13 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
     public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         // locationUnknown é passageiro: o iPhone continua tentando sozinho.
         guard (error as? CLError)?.code != .locationUnknown else { return }
+        // Com a permissão dada, uma recusa também é passageira (logo depois de ligar o iPhone): tenta de novo.
+        let allowed = [.authorizedWhenInUse, .authorizedAlways].contains(location.authorizationStatus)
+        if allowed, (error as? CLError)?.code == .denied, retries < 10 {
+            retries += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.begin() }
+            return
+        }
         notifyListeners("locationError", data: [
             "denied": (error as? CLError)?.code == .denied,
             "status": location.authorizationStatus.rawValue, "code": (error as NSError).code
