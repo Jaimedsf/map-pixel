@@ -98,7 +98,7 @@ void (async () => {
       say('VOZ DESLIGADA', '')
       await until('voz ligada de novo', () => on() === 'true', 120000)
     })
-    for (let i = 0; i < 6; i++) { document.querySelector<HTMLElement>('#b-worlds')!.click(); say(`MUNDO ${i}`, document.querySelector('#toast')?.textContent); await wait(9000) }
+    for (let i = 0; i < 6; i++) { document.querySelector<HTMLElement>('#b-worlds')!.click(); say(`MUNDO ${i}`, document.querySelector('#toast')?.textContent); await wait(15000) }
   }
   say('FIM', '')
 })()

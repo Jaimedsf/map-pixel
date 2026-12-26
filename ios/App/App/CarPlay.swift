@@ -152,7 +152,7 @@ final class Car: NSObject, CPMapTemplateDelegate {
     }
 
     private func section() -> CPListSection {
-        let pin = UIImage(systemName: "mappin.circle.fill")?.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
+        let pin = badge("mappin", .systemRed)
         return CPListSection(items: places.enumerated().map { index, place in
             let item = CPListItem(text: place.name, detailText: place.detail, image: pin)
             // A lista mostra que está trabalhando até a viagem começar ou o aviso aparecer.
@@ -165,9 +165,21 @@ final class Car: NSObject, CPMapTemplateDelegate {
         })
     }
 
+    /// Símbolo branco num disco colorido, já desenhado: o CarPlay troca a cor dos símbolos soltos.
+    private func badge(_ symbol: String, _ color: UIColor) -> UIImage {
+        let side: CGFloat = 44
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+            color.setFill()
+            UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side)).fill()
+            let config = UIImage.SymbolConfiguration(pointSize: side * 0.45, weight: .semibold)
+            guard let icon = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) else { return }
+            icon.draw(at: CGPoint(x: (side - icon.size.width) / 2, y: (side - icon.size.height) / 2))
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
     private func showVoice() {
         let button = CPMapButton { [weak self] _ in self?.note("voz"); self?.onTouch?("carVoice", [:]) }
-        button.image = UIImage(systemName: voice ? "speaker.wave.2.fill" : "speaker.slash.fill")
+        button.image = badge(voice ? "speaker.wave.2.fill" : "speaker.slash.fill", voice ? UIColor(white: 0.15, alpha: 1) : .systemRed)
         template?.mapButtons = [button]
     }
 
