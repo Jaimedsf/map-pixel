@@ -3,7 +3,7 @@ import MapKit
 import UIKit
 
 /// Recebe do app (src/services/car.ts) o que mostrar e mantém a tela do carro em dia.
-final class Car {
+final class Car: NSObject, CPMapTemplateDelegate {
     static let shared = Car()
 
     var onScreen: ((Bool) -> Void)?
@@ -17,12 +17,15 @@ final class Car {
     private var maneuver: (key: String, value: CPManeuver)?
     private var alert: CPNavigationAlert?
     private var dismissed = false
+    private var visible = false
+    private var asked = Date.distantPast
 
     func connect(_ controller: CPInterfaceController, _ window: CPWindow) {
         let host = UIViewController()
         host.view = map
         window.rootViewController = host
         let template = CPMapTemplate()
+        template.mapDelegate = self
         template.automaticallyHidesNavigationBar = true
         template.guidanceBackgroundColor = map.look.bg
         template.tripEstimateStyle = map.look.dark ? .dark : .light
@@ -120,19 +123,43 @@ final class Car {
     private func warn(_ d: [String: Any]) {
         guard let template, !dismissed else { return }
         let title = [d["title"] as? String ?? ""], detail = [d["detail"] as? String ?? ""]
-        if let alert { alert.updateTitleVariants(title, subtitleVariants: detail); return }
+        if let alert {
+            alert.updateTitleVariants(title, subtitleVariants: detail)
+            // O CarPlay às vezes ignora o pedido, sem avisar: se o alerta não apareceu, pede de novo.
+            guard !visible, Date().timeIntervalSince(asked) > 1.5 else { return }
+            self.alert = nil
+            template.dismissNavigationAlert(animated: false) { _ in }
+        }
         let icon = UIImage(systemName: "camera.fill")?.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
-        let ok = CPAlertAction(title: "Entendi", style: .destructive) { [weak self] _ in self?.dismissed = true; self?.alert = nil }
+        let ok = CPAlertAction(title: "Entendi", style: .destructive) { [weak self] _ in self?.dismissed = true }
         let new = CPNavigationAlert(titleVariants: title, subtitleVariants: detail, image: icon, primaryAction: ok, secondaryAction: nil, duration: 0)
-        alert = new
+        alert = new; visible = false; asked = Date()
+        note("alerta pedido")
         template.present(navigationAlert: new, animated: true)
     }
 
     private func calm() {
         dismissed = false
         guard alert != nil else { return }
-        alert = nil
+        alert = nil; visible = false
         template?.dismissNavigationAlert(animated: true) { _ in }
+    }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, didShow navigationAlert: CPNavigationAlert) {
+        note("alerta na tela")
+        if navigationAlert === alert { visible = true }
+    }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, didDismiss navigationAlert: CPNavigationAlert, dismissalContext: CPNavigationAlert.DismissalContext) {
+        note("alerta saiu, motivo \(dismissalContext.rawValue)")
+        // Se o radar ainda estiver à frente e não foi a pessoa que fechou, o próximo aviso mostra de novo.
+        if navigationAlert === alert { alert = nil; visible = false }
+    }
+
+    private func note(_ text: String) {
+        #if DEBUG
+        print("CARPLAY \(text)")
+        #endif
     }
 }
 

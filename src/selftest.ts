@@ -75,8 +75,11 @@ void (async () => {
     say('painel depois', `${text('#turn')} | ${text('#sheet')}`)
     // Este caminho não tem radar: o alerta da tela do carro usa um exemplo.
     say('ALERTA DE EXEMPLO', '')
-    for (let m = 160; m > 20; m -= 10) { await Device.car({ kind: 'alert', title: `Radar em ${m} m`, detail: 'Reduza: 72 km/h, limite 50' }); await wait(1000) }
-    await Device.car({ kind: 'calm' })
+    for (let n = 0; n < 3; n++) {
+      for (let m = 160; m > 60; m -= 10) { await Device.car({ kind: 'alert', title: `Radar em ${m} m`, detail: 'Reduza: 72 km/h, limite 50' }); await wait(1000) }
+      await Device.car({ kind: 'calm' })
+      await wait(3000)
+    }
   })
   say('FIM', '')
 })()

@@ -66,7 +66,10 @@ grep -m1 "AUTOTESTE TRAJETO" "$LOG" | grep -oE -- '-[0-9.]+,-[0-9.]+' | trajeto
 espera "PRONTO PARA FUNDO" 240; carro 5-carro-viagem; fone 5-iphone
 xcrun simctl launch "$SIM" com.apple.Preferences > /dev/null; sleep 12; carro 6-carro-fundo-1; sleep 15; carro 6-carro-fundo-2; fone 6-iphone
 xcrun simctl launch "$SIM" "$ID" > /dev/null
-espera "ALERTA DE EXEMPLO" 120; sleep 5; carro 7-carro-alerta; screencapture -x "$OUT/mesa-alerta.png"
+espera "ALERTA DE EXEMPLO" 120; sleep 6
+for n in 1 2 3; do carro "7-carro-alerta-$n"; sleep 11; done
 espera "AUTOTESTE FIM" 60; sleep 3; carro 8-carro-depois
 grep "AUTOTESTE\|\"on\"" "$LOG" | grep -v TRAJETO | tr -d '\r'
-[ $ABERTO = 1 ] && ! grep -q "AUTOTESTE FALHA" "$LOG"
+grep CARPLAY "$LOG"
+# O alerta de radar precisa aparecer nas três vezes.
+[ $ABERTO = 1 ] && [ "$(grep -c "CARPLAY alerta na tela" "$LOG")" -ge 3 ] && ! grep -q "AUTOTESTE FALHA" "$LOG"
