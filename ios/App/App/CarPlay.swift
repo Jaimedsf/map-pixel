@@ -166,26 +166,23 @@ final class Car: NSObject, CPMapTemplateDelegate {
     }
 
     /// Símbolo branco num disco colorido, já desenhado: o CarPlay troca a cor dos símbolos soltos.
-    /// Com `hollow`, o símbolo é um recorte no disco.
-    private func badge(_ symbol: String, _ color: UIColor, hollow: Bool = false) -> UIImage {
+    private func badge(_ symbol: String, _ color: UIColor) -> UIImage {
         let side: CGFloat = 44
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
             color.setFill()
             UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side)).fill()
             let config = UIImage.SymbolConfiguration(pointSize: side * 0.45, weight: .semibold)
             guard let icon = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) else { return }
-            let at = CGPoint(x: (side - icon.size.width) / 2, y: (side - icon.size.height) / 2)
-            if hollow { icon.draw(at: at, blendMode: .destinationOut, alpha: 1) } else { icon.draw(at: at) }
+            icon.draw(at: CGPoint(x: (side - icon.size.width) / 2, y: (side - icon.size.height) / 2))
         }.withRenderingMode(.alwaysOriginal)
     }
 
     private func showVoice() {
         let button = CPMapButton { [weak self] _ in self?.note("voz"); self?.onTouch?("carVoice", [:]) }
-        let symbol = voice ? "speaker.wave.2.fill" : "speaker.slash.fill"
-        let color = voice ? UIColor(white: 0.15, alpha: 1) : UIColor.systemRed
-        button.image = badge(symbol, color)
-        // Selecionado (carros com botão giratório), o fundo clareia e a imagem comum vira um disco vazio.
-        button.focusedImage = badge(symbol, color, hollow: true)
+        let icon = badge(voice ? "speaker.wave.2.fill" : "speaker.slash.fill", voice ? UIColor(white: 0.15, alpha: 1) : .systemRed)
+        button.image = icon
+        // Sem esta, o botão selecionado (carros com botão giratório) pinta a imagem toda de uma cor só.
+        button.focusedImage = icon
         template?.mapButtons = [button]
     }
 
