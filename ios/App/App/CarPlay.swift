@@ -83,7 +83,7 @@ final class Car {
         if maneuver?.key != key {
             let m = CPManeuver()
             m.instructionVariants = [street]
-            m.symbolImage = UIImage(systemName: Self.symbols[turn] ?? "arrow.up")?.withTintColor(.white, renderingMode: .alwaysOriginal)
+            m.symbolImage = UIImage(systemName: Self.symbols[turn] ?? "arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 36, weight: .black))?.withTintColor(.white, renderingMode: .alwaysOriginal)
             m.initialTravelEstimates = next
             maneuver = (key, m)
             session.upcomingManeuvers = [m]
@@ -155,7 +155,7 @@ struct CarLook {
     var bg = UIColor(hex: "#262a25")
     var land = [UIColor(hex: "#c9c8c4")], water = [UIColor(hex: "#424fc6")], grass = [UIColor(hex: "#669c3f")]
     var wood = [UIColor(hex: "#437631")], sand = [UIColor(hex: "#e4d39c")]
-    var roads = ["#b5ab93", "#8f8f8f", "#7d7d80", "#6b6b70"].map { UIColor(hex: $0) }
+    var roads = ["#8f8f8f", "#8f8f8f", "#7d7d80", "#6b6b70"].map { UIColor(hex: $0) }
     var casing = UIColor(hex: "#5a5a5c"), route = UIColor(hex: "#3f8cff"), routeCasing = UIColor(hex: "#173f94")
     var sprite: UIImage?
 
@@ -185,9 +185,9 @@ extension UIColor {
 /// Desenha o mapa pequeno e amplia sem suavizar: é daí que vem a cara de pixel. Nada de WebGL aqui.
 final class CarMapView: UIView {
     /// Cada pixel do desenho ocupa este tanto da tela do carro.
-    private static let block: CGFloat = 3
+    private static let block: CGFloat = 2
     /// Metros visíveis na altura da tela.
-    private static let reach: CGFloat = 520
+    private static let reach: CGFloat = 480
     private static let tileMeters: CGFloat = 40_075_016 / 16_384
 
     private struct Tile { let x: Double, y: Double; let water, grass, wood, sand: CGPath; let roads: [CGPath] }
@@ -305,7 +305,7 @@ final class CarMapView: UIView {
         }
 
         g.setLineCap(.round); g.setLineJoin(.round)
-        let widths: [CGFloat] = [2, 4, 7, 8]
+        let widths: [CGFloat] = [4, 6, 8, 10]
         // Primeiro todas as bordas, depois o asfalto, para os cruzamentos ficarem limpos.
         for border in [true, false] {
             for size in 0...3 {
@@ -326,7 +326,7 @@ final class CarMapView: UIView {
                 let p = CGPoint(x: line[i] - me.x, y: line[i + 1] - me.y).applying(place)
                 if i == 0 { route.move(to: p) } else { route.addLine(to: p) }
             }
-            for (width, color) in [(CGFloat(8), look.routeCasing), (5, look.route)] {
+            for (width, color) in [(CGFloat(10), look.routeCasing), (6, look.route)] {
                 g.addPath(route); g.setLineWidth(width); g.setStrokeColor(color.cgColor); g.strokePath()
             }
         }

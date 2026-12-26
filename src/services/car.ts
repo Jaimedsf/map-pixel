@@ -22,7 +22,7 @@ export const toBlock = ([lon, lat]: LngLat): [number, number] => {
 
 export interface CarTile { x: number; y: number; water: number[][]; grass: number[][]; wood: number[][]; sand: number[][]; roads: { size: number; line: number[] }[] }
 const AREAS: Record<string, 'grass' | 'wood' | 'sand'> = { grass: 'grass', farmland: 'grass', wetland: 'grass', wood: 'wood', sand: 'sand' }
-const SIZES: Record<string, number> = { motorway: 3, trunk: 3, primary: 2, secondary: 2, tertiary: 1, minor: 1, service: 0 }
+const SIZES: Record<string, number> = { motorway: 3, trunk: 3, primary: 2, secondary: 2, tertiary: 1, minor: 0 }
 
 /** Do bloco do mapa, só o que ajuda quem dirige: água, verde, areia e ruas de carro. */
 export function readCarTile(data: ArrayBuffer, x: number, y: number): CarTile {
@@ -35,7 +35,7 @@ export function readCarTile(data: ArrayBuffer, x: number, y: number): CarTile {
       fn(f.properties, f.loadGeometry().map((ring) => ring.flatMap((q) => [q.x / l.extent, q.y / l.extent])))
     }
   }
-  each('water', (_, rings) => out.water.push(...rings))
+  each('water', (p, rings) => { if (p.class !== 'swimming_pool') out.water.push(...rings) })
   each('park', (_, rings) => out.grass.push(...rings))
   each('landcover', (p, rings) => { const k = AREAS[p.class]; if (k) out[k].push(...rings) })
   each('transportation', (p, lines) => { const size = SIZES[p.class]; if (size !== undefined) for (const line of lines) out.roads.push({ size, line }) })
@@ -73,6 +73,7 @@ let on = false
 let look: { theme: Theme; pointer: PointerOption } | null = null
 let spot: { at: LngLat; heading: number } | null = null
 let trip: { name: string; to: LngLat; length: number; duration: number } | null = null
+let alerting = false
 const sent = new Set<string>()
 const send = (kind: string, data: object = {}) => { if (on) void Device.car({ kind, ...data }).catch(() => {}) }
 
@@ -84,7 +85,7 @@ async function dress() {
   send('style', {
     dark: t.dark, bg: t.ui.bg, sprite, route: t.route.line, routeCasing: t.route.casing, casing: t.road.casing,
     land: colors(t.land), water: colors(t.water), grass: colors(t.grass), wood: colors(t.wood), sand: colors(t.sand),
-    roads: [t.road.path, t.road.minor, t.road.major, t.road.highway],
+    roads: [t.road.minor, t.road.minor, t.road.major, t.road.highway],
   })
 }
 
@@ -125,7 +126,7 @@ export const car = {
   },
   trip(name: string, to: LngLat, length: number, duration: number) { if (__IOS__) { trip = { name, to, length, duration }; send('trip', trip) } },
   guide({ kind, ...g }: Guide) { if (__IOS__) send('guide', { ...g, turn: kind }) },
-  alert(title: string, detail: string) { if (__IOS__) send('alert', { title, detail }) },
-  calm() { if (__IOS__) send('calm') },
+  alert(title: string, detail: string) { if (__IOS__) { alerting = true; send('alert', { title, detail }) } },
+  calm() { if (__IOS__ && alerting) { alerting = false; send('calm') } },
   end(arrived: boolean) { if (__IOS__ && trip) { trip = null; send('end', { arrived }) } },
 }
