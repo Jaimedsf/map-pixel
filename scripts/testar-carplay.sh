@@ -23,7 +23,9 @@ trap 'cp ~/Library/Logs/DiagnosticReports/*.ips "$OUT/" 2>/dev/null; screencaptu
 
 carro() { xcrun simctl io "$SIM" screenshot --display=external "$OUT/$1.png" > /dev/null 2>"$OUT/erro-foto.txt" || { echo "sem foto do carro: $1"; cat "$OUT/erro-foto.txt"; }; }
 fone() { xcrun simctl io "$SIM" screenshot --display=internal "$OUT/$1.png" > /dev/null 2>&1; }
-espera() { for _ in $(seq "$2"); do grep -q "$1" "$LOG" && return 0; grep -q "AUTOTESTE FIM" "$LOG" && break; sleep 1; done; echo "não apareceu: $1"; return 1; }
+# Se o app fechar no meio, para na hora: o resto do teste não diria nada.
+vivo() { [ -z "${P_APP:-}" ] || kill -0 "$P_APP" 2>/dev/null || { echo "::error::o app fechou sozinho; o relatório está nos arquivos"; sleep 20; exit 1; }; }
+espera() { for _ in $(seq "$2"); do grep -q "$1" "$LOG" && return 0; vivo; grep -q "AUTOTESTE FIM" "$LOG" && break; sleep 1; done; echo "não apareceu: $1"; return 1; }
 trajeto() { xcrun simctl location "$SIM" start --speed=14 --interval=1 -; }
 
 open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$SIM"; sleep 25
@@ -43,8 +45,9 @@ screencapture -x "$OUT/mesa.png"; carro 1-carro-inicio
 printf '%s\n' -3.7215,-38.5135 -3.72151,-38.5135 | xcrun simctl location "$SIM" start --speed=0.1 --interval=1 -
 for _ in 1 2 3; do
   xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$ID" >> "$LOG" 2>&1 &
-  espera AUTOTESTE 120 && break
+  ABRIU=$!; espera AUTOTESTE 120 && break
 done
+P_APP=$ABRIU
 espera "PRONTO PARA ANDAR" 300; fone 2-iphone
 
 janela() { osascript -e 'tell application "System Events" to tell process "Simulator" to get {name, position, size} of every window' 2>&1; }
