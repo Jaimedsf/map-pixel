@@ -1,4 +1,6 @@
 #!/bin/bash
+# Usa o iOS 26.2: nos simuladores 26.4 e 26.5, o CarPlay da Apple cai com qualquer app de mapas.
+# (github.com/organicmaps/organicmaps/pull/13507)
 # Liga a tela do CarPlay no iPhone simulado, abre o app nela e fotografa uma viagem. Uso: testar-carplay.sh App.app pasta
 set -uo pipefail
 APP=$1 OUT=$2 ID=app.mappixel LOG=$2/registro.txt AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -7,7 +9,7 @@ python3 -m venv /tmp/py && /tmp/py/bin/pip -q install pillow numpy
 SIM=$(xcrun simctl list devices available -j | python3 -c "
 import json,sys
 d=json.load(sys.stdin)['devices']
-l=[(k,x) for k,v in d.items() if 'iOS-26' in k for x in v if x['name'].startswith('iPhone')]
+l=[(k,x) for k,v in d.items() if k.endswith('iOS-26-2') for x in v if x['name'].startswith('iPhone')]
 k,x=sorted(l,key=lambda t:([int(n) for n in t[0].split('iOS-')[1].split('-')],'Pro' not in t[1]['name']))[-1]
 print(k,x['name'],file=sys.stderr);print(x['udid'])")
 xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
@@ -47,6 +49,7 @@ espera "PRONTO PARA ANDAR" 300; fone 2-iphone
 janela() { osascript -e 'tell application "System Events" to tell process "Simulator" to get {name, position, size} of every window' 2>&1; }
 echo "janelas: $(janela)"
 # Acha o ícone do app na tela do carro e toca nele.
+[ -f "$OUT/3-carro-menu.png" ] || carro 3-carro-menu
 ABERTO=0
 for tentativa in 1 2 3 4; do
   carro 3-carro-menu
