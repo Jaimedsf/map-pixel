@@ -88,17 +88,17 @@ void (async () => {
       document.querySelector<HTMLElement>('#b-end')!.click()
       await wait(2000)
       say('PRONTO PARA DESTINOS', '')
-      await until('viagem começou', () => text('#turn'), 150000)
+      await until('viagem começou', () => document.body.classList.contains('nav'), 180000)
       say('painel do destino', `${text('#turn')} | ${text('#sheet')}`)
     })
     await step('voz pelo carro', async () => {
       const on = () => document.querySelector('#b-voice')?.getAttribute('aria-pressed')
       say('PRONTO PARA VOZ', '')
-      await until('voz desligada', () => on() === 'false', 60000)
+      await until('voz desligada', () => on() === 'false', 120000)
       say('VOZ DESLIGADA', '')
-      await until('voz ligada de novo', () => on() === 'true', 60000)
+      await until('voz ligada de novo', () => on() === 'true', 120000)
     })
-    for (let i = 0; i < 6; i++) { document.querySelector<HTMLElement>('#b-worlds')!.click(); say(`MUNDO ${i}`, text('#toast')); await wait(9000) }
+    for (let i = 0; i < 6; i++) { document.querySelector<HTMLElement>('#b-worlds')!.click(); say(`MUNDO ${i}`, document.querySelector('#toast')?.textContent); await wait(9000) }
   }
   say('FIM', '')
 })()

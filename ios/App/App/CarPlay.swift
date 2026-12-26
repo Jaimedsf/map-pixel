@@ -30,6 +30,7 @@ final class Car: NSObject, CPMapTemplateDelegate {
         window.rootViewController = host
         let template = CPMapTemplate()
         template.mapDelegate = self
+        template.hidesButtonsWithNavigationBar = false // a voz fica sempre à mão
         template.guidanceBackgroundColor = map.look.bg
         template.tripEstimateStyle = map.look.dark ? .dark : .light
         self.controller = controller
@@ -83,7 +84,7 @@ final class Car: NSObject, CPMapTemplateDelegate {
         ])
         self.trip = trip
         session = template.startNavigationSession(for: trip)
-        template.updateEstimates(estimates(d["length"], d["duration"]), for: trip)
+        template.updateEstimates(estimates(d["length"], d["duration"], whole: true), for: trip)
         template.leadingNavigationBarButtons = [CPBarButton(title: "Sair") { [weak self] _ in self?.onTouch?("carEnd", [:]) }]
         template.automaticallyHidesNavigationBar = true
         if list != nil { list = nil; controller?.popToRootTemplate(animated: true, completion: nil) }
@@ -103,7 +104,7 @@ final class Car: NSObject, CPMapTemplateDelegate {
             session.upcomingManeuvers = [m]
         }
         if let m = maneuver?.value { session.updateEstimates(next, for: m) }
-        template.updateEstimates(estimates(d["remaining"], d["time"]), for: trip)
+        template.updateEstimates(estimates(d["remaining"], d["time"], whole: true), for: trip)
     }
 
     private func end(arrived: Bool) {
@@ -114,10 +115,10 @@ final class Car: NSObject, CPMapTemplateDelegate {
         map.clearLine()
     }
 
-    /// Distâncias redondas, como as que a tela do iPhone mostra.
-    private func estimates(_ meters: Any?, _ seconds: Any?) -> CPTravelEstimates {
+    /// Distâncias redondas, como as que a tela do iPhone mostra. A da viagem inteira (`whole`) vai sempre em km.
+    private func estimates(_ meters: Any?, _ seconds: Any?, whole: Bool = false) -> CPTravelEstimates {
         let m = max(0, (meters as? NSNumber)?.doubleValue ?? 0)
-        let distance = m >= 995 ? Measurement(value: (m / 100).rounded() / 10, unit: UnitLength.kilometers)
+        let distance = whole || m >= 995 ? Measurement(value: (m / 100).rounded() / 10, unit: UnitLength.kilometers)
             : Measurement(value: (m / 10).rounded() * 10, unit: UnitLength.meters)
         // Sem previsão de tempo, o CarPlay espera um valor negativo.
         return CPTravelEstimates(distanceRemaining: distance, timeRemaining: (seconds as? NSNumber)?.doubleValue ?? -1)
@@ -151,7 +152,7 @@ final class Car: NSObject, CPMapTemplateDelegate {
     }
 
     private func section() -> CPListSection {
-        let pin = UIImage(systemName: "mappin.circle.fill")
+        let pin = UIImage(systemName: "mappin.circle.fill")?.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
         return CPListSection(items: places.enumerated().map { index, place in
             let item = CPListItem(text: place.name, detailText: place.detail, image: pin)
             // A lista mostra que está trabalhando até a viagem começar ou o aviso aparecer.

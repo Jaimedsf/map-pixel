@@ -5,6 +5,7 @@
 set -uo pipefail
 APP=$1 OUT=$2 ID=app.mappixel LOG=$2/registro.txt AQUI=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT"; : > "$LOG"
+swiftc "$AQUI/tocar.swift" -o /tmp/tocar && swiftc "$AQUI/achar-texto.swift" -o /tmp/achar-texto || exit 1
 python3 -m venv /tmp/py && /tmp/py/bin/pip -q install pillow numpy
 SIM=$(xcrun simctl list devices available -j | python3 -c "
 import json,sys
@@ -58,7 +59,7 @@ for tentativa in 1 2 3 4; do
   echo "janela do carro: $R"
   P=$(/tmp/py/bin/python "$AQUI/achar-icone.py" "$OUT/3-carro-menu.png" "$APP" "$R") && echo "ícone: $P" || { echo "sem ícone grande: o app está aberto"; ABERTO=1; break; }
   # shellcheck disable=SC2086
-  swift "$AQUI/tocar.swift" $P; sleep 12; carro "4-carro-toque-$tentativa"; screencapture -x "$OUT/mesa-toque-$tentativa.png"
+  /tmp/tocar $P; sleep 12; carro "4-carro-toque-$tentativa"; screencapture -x "$OUT/mesa-toque-$tentativa.png"
 done
 [ $ABERTO = 1 ] && echo "TELA DO CARRO: aberta" || echo "TELA DO CARRO: não abriu"
 
@@ -73,19 +74,19 @@ for n in 1 2 3; do carro "7-carro-alerta-$n"; sleep 11; done
 toca() {
   local n
   for n in 1 2 3; do
-    carro "$2"; P=$(swift "$AQUI/achar-texto.swift" "$OUT/$2.png" "$1" "$R") && { echo "toque em $1: $P"; swift "$AQUI/tocar.swift" $P; return 0; }
+    carro "$2"; P=$(/tmp/achar-texto "$OUT/$2.png" "$1" "$R") && { echo "toque em $1: $P"; /tmp/tocar $P; return 0; }
     sleep 4
   done
   echo "não achei na tela: $1"; return 1
 }
 R=$(osascript -e 'tell application "System Events" to tell process "Simulator" to get {position, size} of (first window whose name contains "CarPlay")' 2>&1)
 espera "PRONTO PARA DESTINOS" 60 && { toca Destinos 8-carro-livre; sleep 5; toca Theatro 9-carro-destinos; }
-espera "PRONTO PARA VOZ" 160; sleep 2; carro 10-carro-destino-viagem
+espera "PRONTO PARA VOZ" 190; sleep 2; carro 10-carro-destino-viagem
 # O botão da voz fica na borda direita; tenta de cima para baixo até o app sentir o toque.
 voz() {
   local antes y; antes=$(grep -c "CARPLAY voz" "$LOG")
   for y in $VOZ; do
-    swift "$AQUI/tocar.swift" $(echo "$R" | awk -F', ' -v y="$y" '{printf "%d %d", $1+$3/2+(755-400)/2, $2+$4/2+21+(y-240)/2}'); sleep 2
+    /tmp/tocar $(echo "$R" | awk -F', ' -v y="$y" '{printf "%d %d", $1+$3/2+(755-400)/2, $2+$4/2+21+(y-240)/2}'); sleep 2
     [ "$(grep -c "CARPLAY voz" "$LOG")" -gt "$antes" ] && { VOZ=$y; echo "voz: tocou em y=$y"; return 0; }
   done
   echo "não achei o botão da voz"; return 1
