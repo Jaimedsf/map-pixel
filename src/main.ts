@@ -14,6 +14,7 @@ import type { Route } from './nav/route'
 import { getLimits, getRoute, limitAt, placeAt, reason, search, type Place, type SpeedLimit, findHouse } from './services/api'
 import { book, entries, loadNearby, suggest } from './services/nearby'
 import { skipDrawing } from './fakegl'
+import { car } from './services/car'
 import { canDictate, dictate, hush, keepAwake, RATES, simulate, speak, speaking, type Simulation, watchCompass, watchLocation } from './services/device'
 import { loadRadars, radarAhead, radarsAlong, simulatedSpeed, speeding, type RadarOnRoute } from './services/radars'
 import { endTrip, openTrip, savedRoute, saveRoute, startTrip } from './services/saved'
@@ -272,6 +273,7 @@ function navigate(simulated: boolean) {
   const n: Nav = (nav = { radars: onRoute, warned: null, told: null, sim: null, route, tracker: new Tracker(route), announcer: new Announcer(copilot), limits: knownLimits, simulated, rate: 1, rerouting: false, retryAt: 0, seen: Date.now(), lost: false, stop: wake })
   loadLimits(n, route)
   document.body.classList.add('nav')
+  car.trip(place.name, place.at, route.length, route.duration)
   document.body.classList.toggle('simulated', simulated)
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
   $('#turn').hidden = false
@@ -304,7 +306,7 @@ function navigate(simulated: boolean) {
       tick = Date.now()
       if (slept) { n.seen = tick; return }
       // Parado no sinal, alguns aparelhos deixam de mandar posição: só avisa se estava andando.
-      if (!n.lost && (me?.speed ?? 0) > 2 && Date.now() - n.seen > 12000) { n.lost = true; $('#turn').classList.add('lost'); $('#slow').hidden = true; toast('Sinal de GPS fraco. Siga a via até ele voltar.') }
+      if (!n.lost && (me?.speed ?? 0) > 2 && Date.now() - n.seen > 12000) { n.lost = true; $('#turn').classList.add('lost'); $('#slow').hidden = true; car.calm(); toast('Sinal de GPS fraco. Siga a via até ele voltar.') }
     }, 2000)
     n.stop = () => { clearInterval(watch); wake() }
   }
@@ -318,11 +320,14 @@ function navFix(fix: Fix) {
   const n = nav, p = n.tracker.update(fix), speed = fix.speed ?? 0
   if (p.arrived) { arrive(); return }
   view.setMe(p.offRoute ? fix.at : p.at, p.offRoute ? fix.heading ?? p.bearing : p.bearing)
-  view.setLine([p.at, ...n.route.coords.slice(p.segment + 1)])
+  const line = [p.at, ...n.route.coords.slice(p.segment + 1)]
+  view.setLine(line)
+  car.me(p.offRoute ? fix.at : p.at, p.offRoute ? fix.heading ?? p.bearing : p.bearing, line)
   if (p.offRoute) void reroute(n, fix)
 
   const street = p.next.kind === 'arrive' ? place!.name : p.next.street || 'Continue na rota'
   $('#turn').innerHTML = `${turnIcon(p.next.kind)}<div><b>${n.rerouting ? 'Recalculando…' : formatDistance(p.toNext)}</b><span>${esc(street)}${p.next.exit ? ` · ${p.next.exit}ª saída` : ''}</span></div>`
+  car.guide({ kind: p.next.kind, street: n.rerouting ? 'Recalculando…' : street, toNext: p.toNext, index: p.next.index, remaining: p.remaining, time: p.remainingTime })
   $('#n-eta').textContent = formatClock(new Date(Date.now() + p.remainingTime * 1000))
   $('#n-time').textContent = formatDuration(p.remainingTime)
   $('#n-dist').textContent = formatDistance(p.remaining)
@@ -342,8 +347,10 @@ function warnRadar(n: Nav, at: number | null, speed: number, road: number | null
   const kmh = Math.round(speed * 3.6), over = speeding(r, road, kmh)
   $('#radar').hidden = !r
   $('#slow').hidden = over === null
+  if (over === null) car.calm()
   if (!r) return
   if (over !== null) {
+    car.alert(`Reduza! Fotossensor em ${formatDistance(r.along - along)}`, `${kmh} km/h. Limite: ${over}`)
     $('#slow').innerHTML = `<b>Reduza! Fotossensor em ${formatDistance(r.along - along)}</b><div><span><strong>${kmh}</strong><small>km/h</small></span><span class="sign">${over}</span></div>`
     if (r !== n.told && r === n.warned && r.along - along < 160 && !(n.rate > 1 && speaking())) { n.told = r; say(`Reduza. Limite de ${over}.`, true) }
   }
@@ -371,6 +378,7 @@ async function reroute(n: Nav, fix: Fix) {
 }
 
 function endNav(quiet = false) {
+  car.end(quiet)
   endTrip()
   nav?.stop()
   if (!quiet) hush()
@@ -416,9 +424,10 @@ function setWorld(id: string) {
   store.set('theme', theme.id)
   applyTheme()
   void view.setTheme(theme)
-  view.setPointer(pointer())
+  dressMe()
 }
 
+const dressMe = () => { view.setPointer(pointer()); car.look(theme, pointer()) }
 const pointerKey = () => `pointer:${theme.id}`
 const pointer = () => { const all = pointersOf(theme); return all.find((o) => o.id === store.get(pointerKey())) ?? all[0] }
 
@@ -428,7 +437,7 @@ function characters() {
   if (nav) {
     const next = all[(all.findIndex((o) => o.id === pointer().id) + 1) % all.length]
     store.set(pointerKey(), next.id)
-    view.setPointer(next)
+    dressMe()
     toast(next.name)
     return
   }
@@ -438,7 +447,7 @@ function characters() {
   on('#b-x', back)
   sheet.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.addEventListener('click', () => {
     store.set(pointerKey(), b.dataset.p!)
-    view.setPointer(pointer())
+    dressMe()
     sheet.querySelectorAll('[data-p]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
   }))
 }
@@ -494,6 +503,7 @@ function locate(asked: boolean) {
     me = f
     if (nav) { if (!nav.simulated) navFix(f); return }
     view.setMe(f.at, (f.speed ?? 0) > 1 ? f.heading ?? null : null)
+    car.me(f.at, (f.speed ?? 0) > 1 ? f.heading ?? null : null)
     if (first && (asked || !previous) && !place) view.follow('follow')
     first = false
   }, (e) => {
@@ -546,7 +556,8 @@ const fit = () => document.documentElement.style.setProperty('--vv', `${window.v
 window.visualViewport?.addEventListener('resize', fit)
 fit()
 
-view.setPointer(pointer())
+car.start(() => { if (nav) endNav() })
+dressMe()
 home()
 locate(false)
 loadRadars().then(({ radars }) => view.setRadars(radars)).catch(() => {})

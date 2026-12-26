@@ -1,0 +1,69 @@
+#!/bin/bash
+# Liga a tela do CarPlay no iPhone simulado, abre o app nela e fotografa uma viagem. Uso: testar-carplay.sh App.app pasta
+set -uo pipefail
+APP=$1 OUT=$2 ID=app.mappixel LOG=$2/registro.txt AQUI=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$OUT"; : > "$LOG"
+python3 -m venv /tmp/py && /tmp/py/bin/pip -q install pillow numpy
+SIM=$(xcrun simctl list devices available -j | python3 -c "
+import json,sys
+d=json.load(sys.stdin)['devices']
+l=[(k,x) for k,v in d.items() if 'iOS-26' in k for x in v if x['name'].startswith('iPhone')]
+k,x=sorted(l,key=lambda t:([int(n) for n in t[0].split('iOS-')[1].split('-')],'Pro' not in t[1]['name']))[-1]
+print(k,x['name'],file=sys.stderr);print(x['udid'])")
+xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
+xcrun simctl install "$SIM" "$APP" || exit 1
+xcrun simctl privacy "$SIM" grant location-always "$ID"
+xcrun simctl spawn "$SIM" defaults write "Apple Global Domain" AppleLanguages -array pt-BR
+xcrun simctl spawn "$SIM" defaults write "Apple Global Domain" AppleLocale pt_BR
+xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
+trap 'cp ~/Library/Logs/DiagnosticReports/*.ips "$OUT/" 2>/dev/null; screencapture -x "$OUT/mesa-fim.png"' EXIT
+
+carro() { xcrun simctl io "$SIM" screenshot --display=external "$OUT/$1.png" > /dev/null 2>"$OUT/erro-foto.txt" || { echo "sem foto do carro: $1"; cat "$OUT/erro-foto.txt"; }; }
+fone() { xcrun simctl io "$SIM" screenshot --display=internal "$OUT/$1.png" > /dev/null 2>&1; }
+espera() { for _ in $(seq "$2"); do grep -q "$1" "$LOG" && return 0; sleep 1; done; echo "não apareceu: $1"; return 1; }
+trajeto() { xcrun simctl location "$SIM" start --speed=14 --interval=1 -; }
+
+open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$SIM"; sleep 25
+osascript <<'A' 2>&1
+tell application "Simulator" to activate
+delay 2
+tell application "System Events" to tell process "Simulator"
+  set nomes to name of every menu item of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1
+  log nomes
+  click menu item "CarPlay" of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1
+end tell
+A
+sleep 20
+xcrun simctl io "$SIM" enumerate 2>&1 | grep -iE "class|display|size|name" | head -40
+screencapture -x "$OUT/mesa.png"; carro 1-carro-inicio
+
+printf '%s\n' -3.7215,-38.5135 -3.72151,-38.5135 | xcrun simctl location "$SIM" start --speed=0.1 --interval=1 -
+for _ in 1 2 3; do
+  xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$ID" >> "$LOG" 2>&1 &
+  espera AUTOTESTE 120 && break
+done
+espera "PRONTO PARA ANDAR" 300; fone 2-iphone
+
+janela() { osascript -e 'tell application "System Events" to tell process "Simulator" to get {name, position, size} of every window' 2>&1; }
+echo "janelas: $(janela)"
+# Acha o ícone do app na tela do carro e toca nele.
+for tentativa in 1 2 3; do
+  grep -q '"on":true' "$LOG" && break
+  carro 3-carro-menu
+  osascript -e 'tell application "System Events" to tell process "Simulator" to perform action "AXRaise" of (first window whose name contains "CarPlay")' 2>&1
+  R=$(osascript -e 'tell application "System Events" to tell process "Simulator" to get {position, size} of (first window whose name contains "CarPlay")' 2>&1)
+  echo "janela do carro: $R"
+  P=$(/tmp/py/bin/python "$AQUI/achar-icone.py" "$OUT/3-carro-menu.png" "$APP" "$R") && echo "ícone: $P" || { echo "$P"; continue; }
+  # shellcheck disable=SC2086
+  swift "$AQUI/tocar.swift" $P; sleep 12; carro "4-carro-toque-$tentativa"; screencapture -x "$OUT/mesa-toque-$tentativa.png"
+done
+grep -q '"on":true' "$LOG" && echo "TELA DO CARRO: aberta" || echo "TELA DO CARRO: não abriu"
+
+grep -m1 "AUTOTESTE TRAJETO" "$LOG" | grep -oE -- '-[0-9.]+,-[0-9.]+' | trajeto
+espera "PRONTO PARA FUNDO" 240; carro 5-carro-viagem; fone 5-iphone
+xcrun simctl launch "$SIM" com.apple.Preferences > /dev/null; sleep 12; carro 6-carro-fundo-1; sleep 15; carro 6-carro-fundo-2; fone 6-iphone
+xcrun simctl launch "$SIM" "$ID" > /dev/null
+espera "ALERTA DE EXEMPLO" 120; sleep 5; carro 7-carro-alerta; screencapture -x "$OUT/mesa-alerta.png"
+espera "AUTOTESTE FIM" 60; sleep 3; carro 8-carro-depois
+grep "AUTOTESTE\|\"on\"" "$LOG" | grep -v TRAJETO | tr -d '\r'
+grep -q '"on":true' "$LOG" && ! grep -q "AUTOTESTE FALHA" "$LOG"

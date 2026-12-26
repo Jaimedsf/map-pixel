@@ -14,7 +14,8 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
         CAPPluginMethod(name: "startHeading", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setTrip", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speak", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "hush", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "hush", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "car", returnType: CAPPluginReturnPromise)
     ]
 
     private let location = CLLocationManager()
@@ -28,6 +29,8 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
         location.pausesLocationUpdatesAutomatically = false
         location.headingFilter = 3
         voice.delegate = self
+        Car.shared.onScreen = { [weak self] on in self?.notifyListeners("car", data: ["on": on], retainUntilConsumed: true) }
+        Car.shared.onEnd = { [weak self] in self?.notifyListeners("carEnd", data: [:]) }
     }
 
     // MARK: - GPS
@@ -103,6 +106,16 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
     public func locationManager(_ manager: CLLocationManager, didUpdateHeading heading: CLHeading) {
         guard heading.headingAccuracy >= 0 else { return }
         notifyListeners("heading", data: ["deg": heading.trueHeading >= 0 ? heading.trueHeading : heading.magneticHeading])
+    }
+
+    // MARK: - CarPlay
+
+    @objc func car(_ call: CAPPluginCall) {
+        let data = call.options as? [String: Any] ?? [:]
+        DispatchQueue.main.async {
+            Car.shared.receive(data)
+            call.resolve()
+        }
     }
 
     // MARK: - Voz

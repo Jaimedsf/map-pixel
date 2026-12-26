@@ -73,6 +73,10 @@ void (async () => {
     say('posições recebidas em segundo plano', hidden)
     if (hidden < 10) throw new Error('parou em segundo plano')
     say('painel depois', `${text('#turn')} | ${text('#sheet')}`)
+    // Este caminho não tem radar: o alerta da tela do carro usa um exemplo.
+    say('ALERTA DE EXEMPLO', '')
+    for (let m = 160; m > 20; m -= 10) { await Device.car({ kind: 'alert', title: `Reduza! Fotossensor em ${m} m`, detail: '72 km/h. Limite: 50' }); await wait(1000) }
+    await Device.car({ kind: 'calm' })
   })
   say('FIM', '')
 })()

@@ -1,0 +1,36 @@
+name: Tela do CarPlay
+on:
+  push:
+    branches: [claude/iphone-app]
+permissions:
+  contents: read
+concurrency:
+  group: carplay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  carplay:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Compilar para o simulador, com autoteste
+        env:
+          SELFTEST: '1'
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
+          npm run build:ios
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet build
+          otool -s __TEXT __entitlements build/Build/Products/Debug-iphonesimulator/App.app/App | head -5
+      - name: Abrir a tela do carro
+        run: scripts/testar-carplay.sh build/Build/Products/Debug-iphonesimulator/App.app resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: carplay
+          path: resultado
+          if-no-files-found: ignore
