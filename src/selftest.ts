@@ -1,4 +1,5 @@
 /** Roda só no simulador do GitHub: percorre o app sozinho e escreve o resultado no registro. */
+import { car } from './services/car'
 import { Device } from './services/native'
 import { decodePolyline6 } from './nav/geo'
 
@@ -81,5 +82,23 @@ void (async () => {
       await wait(3000)
     }
   })
+  if (car.open()) {
+    await step('destino pelo carro', async () => {
+      localStorage.setItem('mp:recentes', JSON.stringify([{ name: 'Theatro José de Alencar', detail: 'Centro', at: [-38.5297, -3.7277] }, { name: 'Praia do Futuro', detail: 'Fortaleza', at: [-38.4549, -3.7466] }]))
+      document.querySelector<HTMLElement>('#b-end')!.click()
+      await wait(2000)
+      say('PRONTO PARA DESTINOS', '')
+      await until('viagem começou', () => text('#turn'), 150000)
+      say('painel do destino', `${text('#turn')} | ${text('#sheet')}`)
+    })
+    await step('voz pelo carro', async () => {
+      const on = () => document.querySelector('#b-voice')?.getAttribute('aria-pressed')
+      say('PRONTO PARA VOZ', '')
+      await until('voz desligada', () => on() === 'false', 60000)
+      say('VOZ DESLIGADA', '')
+      await until('voz ligada de novo', () => on() === 'true', 60000)
+    })
+    for (let i = 0; i < 6; i++) { document.querySelector<HTMLElement>('#b-worlds')!.click(); say(`MUNDO ${i}`, text('#toast')); await wait(9000) }
+  }
   say('FIM', '')
 })()

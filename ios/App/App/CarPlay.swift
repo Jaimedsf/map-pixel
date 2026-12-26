@@ -7,7 +7,8 @@ final class Car: NSObject, CPMapTemplateDelegate {
     static let shared = Car()
 
     var onScreen: ((Bool) -> Void)?
-    var onEnd: (() -> Void)?
+    /// Toques na tela do carro: carEnd, carVoice, carList e carGo.
+    var onTouch: ((String, [String: Any]) -> Void)?
 
     private let map = CarMapView()
     private var controller: CPInterfaceController?
@@ -19,6 +20,9 @@ final class Car: NSObject, CPMapTemplateDelegate {
     private var dismissed = false
     private var visible = false
     private var asked = Date.distantPast
+    private var places: [(name: String, detail: String)] = []
+    private var list: CPListTemplate?
+    private var voice = true
 
     func connect(_ controller: CPInterfaceController, _ window: CPWindow) {
         let host = UIViewController()
@@ -26,17 +30,18 @@ final class Car: NSObject, CPMapTemplateDelegate {
         window.rootViewController = host
         let template = CPMapTemplate()
         template.mapDelegate = self
-        template.automaticallyHidesNavigationBar = true
         template.guidanceBackgroundColor = map.look.bg
         template.tripEstimateStyle = map.look.dark ? .dark : .light
         self.controller = controller
         self.template = template
+        dressIdle()
+        showVoice()
         controller.setRootTemplate(template, animated: false, completion: nil)
         onScreen?(true)
     }
 
     func disconnect() {
-        session = nil; trip = nil; maneuver = nil; alert = nil; template = nil; controller = nil
+        session = nil; trip = nil; maneuver = nil; alert = nil; template = nil; controller = nil; list = nil
         onScreen?(false)
     }
 
@@ -49,6 +54,9 @@ final class Car: NSObject, CPMapTemplateDelegate {
         case "guide": guide(d)
         case "alert": warn(d)
         case "calm": calm()
+        case "voice": voice = d["voice"] as? Bool ?? true; showVoice()
+        case "places": fill(d["list"] as? [[String: Any]] ?? [])
+        case "notice": notice(d["text"] as? String ?? "")
         case "end": end(arrived: d["arrived"] as? Bool ?? false)
         default: break
         }
@@ -58,6 +66,7 @@ final class Car: NSObject, CPMapTemplateDelegate {
         map.look = CarLook(d)
         template?.guidanceBackgroundColor = map.look.bg
         template?.tripEstimateStyle = map.look.dark ? .dark : .light
+        maneuver = nil // a seta muda de cor com o mundo
     }
 
     // MARK: - Viagem
@@ -75,7 +84,9 @@ final class Car: NSObject, CPMapTemplateDelegate {
         self.trip = trip
         session = template.startNavigationSession(for: trip)
         template.updateEstimates(estimates(d["length"], d["duration"]), for: trip)
-        template.leadingNavigationBarButtons = [CPBarButton(title: "Sair") { [weak self] _ in self?.onEnd?() }]
+        template.leadingNavigationBarButtons = [CPBarButton(title: "Sair") { [weak self] _ in self?.onTouch?("carEnd", [:]) }]
+        template.automaticallyHidesNavigationBar = true
+        if list != nil { list = nil; controller?.popToRootTemplate(animated: true, completion: nil) }
     }
 
     private func guide(_ d: [String: Any]) {
@@ -86,7 +97,7 @@ final class Car: NSObject, CPMapTemplateDelegate {
         if maneuver?.key != key {
             let m = CPManeuver()
             m.instructionVariants = [street]
-            m.symbolImage = UIImage(systemName: Self.symbols[turn] ?? "arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 36, weight: .black))?.withTintColor(.white, renderingMode: .alwaysOriginal)
+            m.symbolImage = UIImage(systemName: Self.symbols[turn] ?? "arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 36, weight: .black))?.withTintColor(map.look.dark ? .white : .black, renderingMode: .alwaysOriginal)
             m.initialTravelEstimates = next
             maneuver = (key, m)
             session.upcomingManeuvers = [m]
@@ -99,7 +110,7 @@ final class Car: NSObject, CPMapTemplateDelegate {
         calm()
         if arrived { session?.finishTrip() } else { session?.cancelTrip() }
         session = nil; trip = nil; maneuver = nil
-        template?.leadingNavigationBarButtons = []
+        dressIdle()
         map.clearLine()
     }
 
@@ -117,6 +128,52 @@ final class Car: NSObject, CPMapTemplateDelegate {
         "sharp-left": "arrow.turn.left.down", "left": "arrow.turn.up.left", "slight-left": "arrow.up.left", "merge": "arrow.merge",
         "roundabout": "arrow.triangle.capsulepath", "roundabout-exit": "arrow.up.right", "ferry": "ferry.fill", "arrive": "flag.checkered"
     ]
+
+    // MARK: - Destinos e voz
+
+    private func dressIdle() {
+        template?.automaticallyHidesNavigationBar = false
+        template?.leadingNavigationBarButtons = [CPBarButton(title: "Destinos") { [weak self] _ in self?.openPlaces() }]
+    }
+
+    private func openPlaces() {
+        let new = CPListTemplate(title: "Últimos destinos", sections: [section()])
+        new.emptyViewTitleVariants = ["Nenhum destino ainda"]
+        new.emptyViewSubtitleVariants = ["Escolha um lugar no iPhone e ele aparece aqui."]
+        list = new
+        controller?.pushTemplate(new, animated: true, completion: nil)
+        onTouch?("carList", [:]) // atualiza as distâncias
+    }
+
+    private func fill(_ rows: [[String: Any]]) {
+        places = rows.map { ($0["name"] as? String ?? "", $0["detail"] as? String ?? "") }
+        list?.updateSections([section()])
+    }
+
+    private func section() -> CPListSection {
+        let pin = UIImage(systemName: "mappin.circle.fill")
+        return CPListSection(items: places.enumerated().map { index, place in
+            let item = CPListItem(text: place.name, detailText: place.detail, image: pin)
+            // A lista mostra que está trabalhando até a viagem começar ou o aviso aparecer.
+            item.handler = { [weak self] _, done in
+                self?.note("destino \(index)")
+                self?.onTouch?("carGo", ["index": index])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { done() }
+            }
+            return item
+        })
+    }
+
+    private func showVoice() {
+        let button = CPMapButton { [weak self] _ in self?.note("voz"); self?.onTouch?("carVoice", [:]) }
+        button.image = UIImage(systemName: voice ? "speaker.wave.2.fill" : "speaker.slash.fill")
+        template?.mapButtons = [button]
+    }
+
+    private func notice(_ text: String) {
+        let ok = CPAlertAction(title: "Entendi", style: .default) { [weak self] _ in self?.controller?.dismissTemplate(animated: true, completion: nil) }
+        controller?.presentTemplate(CPAlertTemplate(titleVariants: [text], actions: [ok]), animated: true, completion: nil)
+    }
 
     // MARK: - Alerta de radar
 

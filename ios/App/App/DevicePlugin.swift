@@ -31,7 +31,7 @@ public class DevicePlugin: CAPInstancePlugin, CAPBridgedPlugin, CLLocationManage
         location.headingFilter = 3
         voice.delegate = self
         Car.shared.onScreen = { [weak self] on in self?.notifyListeners("car", data: ["on": on], retainUntilConsumed: true) }
-        Car.shared.onEnd = { [weak self] in self?.notifyListeners("carEnd", data: [:]) }
+        Car.shared.onTouch = { [weak self] event, data in self?.notifyListeners(event, data: data) }
     }
 
     // MARK: - GPS

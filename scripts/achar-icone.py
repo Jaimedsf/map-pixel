@@ -19,6 +19,5 @@ for lado in range(foto.height // k // 6, foto.height // k // 3):  # maior que o 
     if erro[i] < melhor[0]: melhor = (float(erro[i]), i[1] + m.shape[1] / 2, i[0] + m.shape[0] / 2, lado)
 print(f'erro {melhor[0]:.1f}, lado {melhor[3] * k}', file=sys.stderr)
 if melhor[0] > 20: sys.exit('ícone não encontrado')
-escala = w / foto.width
-barra = h - foto.height * escala  # barra de título da janela
-print(round(x + melhor[1] * k * escala), round(y + barra + melhor[2] * k * escala))
+# A tela fica no centro da janela, em meia escala, abaixo da barra de título.
+print(round(x + w / 2 + (melhor[1] * k - foto.width / 2) / 2), round(y + h / 2 + 21 + (melhor[2] * k - foto.height / 2) / 2))

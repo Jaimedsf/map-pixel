@@ -109,12 +109,26 @@ function remember({ name, detail, at, cls }: Place) {
   if (name === 'Ponto no mapa') return
   store.set('recentes', JSON.stringify([{ name, detail, at, cls }, ...recents().filter((p) => p.name !== name || distance(p.at, at) > 100)].slice(0, 5)))
 }
+const carPlaces = () => car.places(recents().map((p) => ({ name: p.name, detail: [me && formatDistance(distance(me.at, p.at)), p.detail].filter(Boolean).join(' · ') })))
+
+/** Destino escolhido na tela do carro: traça a rota e já começa a viagem. */
+async function goFromCar(index: number) {
+  const to = recents()[index]
+  if (!to) return
+  if (!me) { car.notice('Ainda não achei sua localização. Tente de novo em instantes.'); return }
+  if (nav) endNav()
+  choose(to)
+  await plan()
+  if (place !== to) return
+  if (route) navigate(false)
+  else car.notice('Não consegui traçar a rota. Tente de novo.')
+}
 function showRecents() {
   results = recents()
   $('#results').innerHTML = results.length ? `<p class="note">Últimos destinos</p>${rows(results)}<button class="row find" id="b-forget"><span class="ico">${UI.close}</span><span><b>Limpar destinos</b></span></button>` : ''
   if (!results.length) return
   pickable()
-  on('#b-forget', () => { store.set('recentes', '[]'); showRecents() })
+  on('#b-forget', () => { store.set('recentes', '[]'); showRecents(); carPlaces() })
 }
 
 function home() {
@@ -220,6 +234,7 @@ async function plan() {
     if (id !== request) return
     route = r; knownLimits = limits
     remember(place)
+    carPlaces()
     view.setLine(r.coords)
     panel('plan', `${placeHead()}
       <div class="stats"><div><b>${formatDuration(r.duration)}</b><small>tempo</small></div><div><b>${formatDistance(r.length)}</b><small>distância</small></div><div><b>${formatClock(new Date(Date.now() + r.duration * 1000))}</b><small>chegada</small></div></div>
@@ -261,6 +276,15 @@ interface Nav { radars: RadarOnRoute[]; warned: RadarOnRoute | null; told: Radar
 let nav: Nav | null = null
 let cooldown = 0
 
+function setVoice(on: boolean) {
+  voice = on; store.set('voice', on ? 'on' : 'off')
+  if (!on) hush()
+  car.voice(on)
+  const b = document.querySelector('#b-voice')
+  if (b) { b.innerHTML = on ? UI.sound : UI.mute; b.setAttribute('aria-pressed', String(on)) }
+  const s = document.querySelector<HTMLInputElement>('#s-voice')
+  if (s) s.checked = on
+}
 const say = (t: string, wait = false) => { if (voice) speak(t, copilot, wait) }
 
 function loadLimits(n: Nav, r: Route) {
@@ -280,12 +304,7 @@ function navigate(simulated: boolean) {
   panel('nav', `${simulated ? `<div class="rates" role="group" aria-label="Velocidade da simulação">${RATES.map((r) => `<button data-r="${r}" aria-pressed="${r === 1}">${r}x</button>`).join('')}</div>` : ''}<div class="stats"><div><b id="n-eta"></b><small>chegada</small></div><div><b id="n-time"></b><small>tempo</small></div><div><b id="n-dist"></b><small>distância</small></div></div>
     <button id="b-voice" aria-label="Voz do copiloto" aria-pressed="${voice}">${voice ? UI.sound : UI.mute}</button><button id="b-end" class="end">Sair</button>`)
   on('#b-end', () => endNav())
-  on('#b-voice', () => {
-    voice = !voice; store.set('voice', voice ? 'on' : 'off')
-    if (!voice) hush()
-    $('#b-voice').innerHTML = voice ? UI.sound : UI.mute
-    $('#b-voice').setAttribute('aria-pressed', String(voice))
-  })
+  on('#b-voice', () => setVoice(!voice))
   say(copilot.hello)
   if (!simulated) startTrip(place)
   if (simulated) {
@@ -483,7 +502,7 @@ function settings() {
     })
   })
   on('#b-wipe', () => { stopArea(); stopArea = none; void forget().then(size).then((t) => note(`Mapas apagados. ${t}`)) })
-  $<HTMLInputElement>('#s-voice').addEventListener('change', (e) => { voice = (e.target as HTMLInputElement).checked; store.set('voice', voice ? 'on' : 'off'); if (!voice) hush() })
+  $<HTMLInputElement>('#s-voice').addEventListener('change', (e) => { setVoice((e.target as HTMLInputElement).checked) })
   sheet.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => b.addEventListener('click', () => {
     copilot = COPILOTS.find((c) => c.id === b.dataset.c)!
     store.set('copilot', copilot.id)
@@ -556,7 +575,8 @@ const fit = () => document.documentElement.style.setProperty('--vv', `${window.v
 window.visualViewport?.addEventListener('resize', fit)
 fit()
 
-car.start(() => { if (nav) endNav() })
+car.voice(voice)
+car.start({ end: () => { if (nav) endNav() }, voice: () => setVoice(!voice), list: carPlaces, go: (i) => void goFromCar(i) })
 dressMe()
 home()
 locate(false)

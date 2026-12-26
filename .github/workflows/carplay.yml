@@ -10,7 +10,7 @@ concurrency:
 jobs:
   carplay:
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

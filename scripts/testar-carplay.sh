@@ -68,7 +68,32 @@ xcrun simctl launch "$SIM" com.apple.Preferences > /dev/null; sleep 12; carro 6-
 xcrun simctl launch "$SIM" "$ID" > /dev/null
 espera "ALERTA DE EXEMPLO" 120; sleep 6
 for n in 1 2 3; do carro "7-carro-alerta-$n"; sleep 11; done
-espera "AUTOTESTE FIM" 60; sleep 3; carro 8-carro-depois
+
+# Toca num texto da tela do carro, achado por leitura da foto.
+toca() {
+  local n
+  for n in 1 2 3; do
+    carro "$2"; P=$(swift "$AQUI/achar-texto.swift" "$OUT/$2.png" "$1" "$R") && { echo "toque em $1: $P"; swift "$AQUI/tocar.swift" $P; return 0; }
+    sleep 4
+  done
+  echo "não achei na tela: $1"; return 1
+}
+R=$(osascript -e 'tell application "System Events" to tell process "Simulator" to get {position, size} of (first window whose name contains "CarPlay")' 2>&1)
+espera "PRONTO PARA DESTINOS" 60 && { toca Destinos 8-carro-livre; sleep 5; toca Theatro 9-carro-destinos; }
+espera "PRONTO PARA VOZ" 160; sleep 2; carro 10-carro-destino-viagem
+# O botão da voz fica na borda direita; tenta de cima para baixo até o app sentir o toque.
+voz() {
+  local antes y; antes=$(grep -c "CARPLAY voz" "$LOG")
+  for y in $VOZ; do
+    swift "$AQUI/tocar.swift" $(echo "$R" | awk -F', ' -v y="$y" '{printf "%d %d", $1+$3/2+(755-400)/2, $2+$4/2+21+(y-240)/2}'); sleep 2
+    [ "$(grep -c "CARPLAY voz" "$LOG")" -gt "$antes" ] && { VOZ=$y; echo "voz: tocou em y=$y"; return 0; }
+  done
+  echo "não achei o botão da voz"; return 1
+}
+VOZ="435 405 375 345 60 90 120 240"
+voz; espera "VOZ DESLIGADA" 20; sleep 1; carro 11-carro-sem-voz; voz
+for i in 0 1 2 3 4 5; do espera "MUNDO $i" 60; sleep 4; carro "12-carro-mundo-$i"; done
+espera "AUTOTESTE FIM" 60
 grep "AUTOTESTE\|\"on\"" "$LOG" | grep -v TRAJETO | tr -d '\r'
 grep CARPLAY "$LOG"
 # O alerta de radar precisa aparecer nas três vezes.

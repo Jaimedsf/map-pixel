@@ -74,6 +74,7 @@ let look: { theme: Theme; pointer: PointerOption } | null = null
 let spot: { at: LngLat; heading: number } | null = null
 let trip: { name: string; to: LngLat; length: number; duration: number } | null = null
 let alerting = false
+let voice = true
 const sent = new Set<string>()
 const send = (kind: string, data: object = {}) => { if (on) void Device.car({ kind, ...data }).catch(() => {}) }
 
@@ -102,18 +103,24 @@ function blocks(at: LngLat) {
 }
 
 export const car = {
-  /** `onEnd` roda quando a pessoa toca em Sair na tela do carro. */
-  start(onEnd: () => void) {
+  open: () => on,
+  /** Liga os toques da tela do carro às ações do app. */
+  start(act: { end: () => void; voice: () => void; list: () => void; go: (index: number) => void }) {
     if (!__IOS__) return
     void Device.addListener('car', (e) => {
       on = e.on
       sent.clear()
       if (!on) return
       void dress()
+      send('voice', { voice })
+      act.list()
       if (trip) send('trip', trip)
       if (spot) car.me(spot.at, spot.heading)
     })
-    void Device.addListener('carEnd', onEnd)
+    void Device.addListener('carEnd', act.end)
+    void Device.addListener('carVoice', act.voice)
+    void Device.addListener('carList', act.list)
+    void Device.addListener('carGo', (g) => act.go(g.index))
   },
   look(theme: Theme, pointer: PointerOption) { if (__IOS__) { look = { theme, pointer }; void dress() } },
   me(at: LngLat, direction: number | null, line: LngLat[] = []) {
@@ -126,6 +133,10 @@ export const car = {
   },
   trip(name: string, to: LngLat, length: number, duration: number) { if (__IOS__) { trip = { name, to, length, duration }; send('trip', trip) } },
   guide({ kind, ...g }: Guide) { if (__IOS__) send('guide', { ...g, turn: kind }) },
+  voice(v: boolean) { if (__IOS__) { voice = v; send('voice', { voice }) } },
+  /** Últimos destinos, na ordem em que `go` os recebe. */
+  places(list: { name: string; detail: string }[]) { if (__IOS__) send('places', { list }) },
+  notice(text: string) { if (__IOS__) send('notice', { text }) },
   alert(title: string, detail: string) { if (__IOS__) { alerting = true; send('alert', { title, detail }) } },
   calm() { if (__IOS__ && alerting) { alerting = false; send('calm') } },
   end(arrived: boolean) { if (__IOS__ && trip) { trip = null; send('end', { arrived }) } },
