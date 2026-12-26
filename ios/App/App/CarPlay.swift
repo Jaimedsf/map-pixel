@@ -103,7 +103,7 @@ final class Car {
     /// Distâncias redondas, como as que a tela do iPhone mostra.
     private func estimates(_ meters: Any?, _ seconds: Any?) -> CPTravelEstimates {
         let m = max(0, (meters as? NSNumber)?.doubleValue ?? 0)
-        let distance = m >= 1000 ? Measurement(value: (m / 100).rounded() / 10, unit: UnitLength.kilometers)
+        let distance = m >= 995 ? Measurement(value: (m / 100).rounded() / 10, unit: UnitLength.kilometers)
             : Measurement(value: (m / 10).rounded() * 10, unit: UnitLength.meters)
         // Sem previsão de tempo, o CarPlay espera um valor negativo.
         return CPTravelEstimates(distanceRemaining: distance, timeRemaining: (seconds as? NSNumber)?.doubleValue ?? -1)

@@ -350,7 +350,7 @@ function warnRadar(n: Nav, at: number | null, speed: number, road: number | null
   if (over === null) car.calm()
   if (!r) return
   if (over !== null) {
-    car.alert(`Reduza! Fotossensor em ${formatDistance(r.along - along)}`, `${kmh} km/h. Limite: ${over}`)
+    car.alert(`Radar em ${formatDistance(r.along - along)}`, `Reduza: ${kmh} km/h, limite ${over}`)
     $('#slow').innerHTML = `<b>Reduza! Fotossensor em ${formatDistance(r.along - along)}</b><div><span><strong>${kmh}</strong><small>km/h</small></span><span class="sign">${over}</span></div>`
     if (r !== n.told && r === n.warned && r.along - along < 160 && !(n.rate > 1 && speaking())) { n.told = r; say(`Reduza. Limite de ${over}.`, true) }
   }
