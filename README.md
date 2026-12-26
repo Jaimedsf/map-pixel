@@ -121,3 +121,8 @@ Sem CarPlay ou trânsito ao vivo. Sem internet, valem os mapas e as últimas 5 r
 nova ou o recálculo precisam de conexão. Radares vêm do OpenStreetMap: podem faltar, ter mudado de
 lugar ou valer para o outro sentido da via. A navegação para se a tela apagar. O limite de
 velocidade só aparece onde o OpenStreetMap tem o dado: siga sempre a sinalização da via.
+
+## Outro projeto nesta pasta
+
+`jogos/vao/index.html` é o **Vão**, um jogo de queda sem fim entre estruturas fractais. É um arquivo só,
+independente do Map Pixel: abra no navegador para jogar. Ele não entra no app publicado.
